@@ -17,9 +17,11 @@ STATE = {"last": 0, "running": False, "msg": ""}
 # 화면 파일을 새로 만들면 여기·sw.js·배포 워크플로에 함께 추가한다
 APP_FILES = {"index.html", "guide.html", "styles.css", "app.js", "detail.js", "weekend.js", "positions.js", "engine.js", "ta.js", "bt-worker.js", "sw.js",
              "manifest.webmanifest", "version.json", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"}
-DATA_FILE = re.compile(r"data/(?:(?:px|pos|tracker)/)?[A-Za-z0-9_=-][A-Za-z0-9_.=-]*\.json")
+DATA_FILE = re.compile(r"data/(?:(?:px|pos|tracker|check)/)?[A-Za-z0-9_=-][A-Za-z0-9_.=-]*\.json")
 RANGES = {"1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "max"}
 ALLOWED_HOSTS = set()   # 시작할 때 채움
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from update_data import bar_date   # noqa: E402  (시세 날짜 규칙을 수집기와 같이 쓴다)
 
 
 def allowed_path(url_path):
@@ -132,10 +134,11 @@ class H(http.server.SimpleHTTPRequestHandler):
                 try:
                     with urllib.request.urlopen(urllib.request.Request(f"https://{host}/v8/finance/chart/{urllib.parse.quote(sym)}?range={rng}&interval=1d", headers=UA), timeout=10) as r:
                         res = json.loads(r.read())["chart"]["result"][0]
-                    d, c = [], []
+                    bars = {}
                     for t, v in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]):
                         if v is not None:
-                            d.append(time.strftime("%Y-%m-%d", time.gmtime(t))); c.append(round(v, 4))
+                            bars[bar_date(sym, t)] = round(v, 4)
+                    d = sorted(bars); c = [bars[x] for x in d]
                     out = {"d": d, "c": c, "mt": res.get("meta", {}).get("regularMarketTime")}
                     CACHE[key] = (time.time(), out)
                     return sym, out

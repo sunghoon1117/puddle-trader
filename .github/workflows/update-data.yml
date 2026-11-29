@@ -61,6 +61,15 @@ jobs:
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: python tools/position_collect.py ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+      - name: 자체 검증 (계산·자료 검사와 실제 적중 기록 — 매일 06시·수동·코드 배포 때 전체, 나머지는 직전 결과 이어받기. 계산 검사가 실패하면 배포 중단)
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "${{ github.event.schedule }}" = "0 6 * * *" ]; then
+            python tools/selfcheck.py
+          else
+            python tools/selfcheck.py --carry
+          fi
       - name: 앱 버전 파일 생성 (코드가 바뀐 때만 값이 바뀜 → 설치된 앱이 스스로 새로고침)
         run: |
           V=$(cat index.html app.js detail.js weekend.js positions.js engine.js ta.js bt-worker.js styles.css sw.js guide.html manifest.webmanifest | sha256sum | cut -c1-12)
@@ -85,3 +94,6 @@ jobs:
       - id: deployment2
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e   # v4.0.5
+      - name: 자체 검증의 자료 문제가 이틀 연속이면 알림(배포는 끝난 뒤, 실행 실패 메일로 알려 줌)
+        if: github.event.schedule == '0 6 * * *'
+        run: python tools/selfcheck.py --alert

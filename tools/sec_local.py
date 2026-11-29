@@ -67,7 +67,8 @@ if run("git", "rev-list", "--count", "origin/main..HEAD").stdout.strip() not in 
 dirty = [l for l in run("git", "status", "--porcelain", "--untracked-files=no").stdout.splitlines() if not l[3:].startswith("data/")]   # 개발 서버가 쓰는 data/ 변경은 무시
 if dirty:
     fail("커밋하지 않은 변경이 있어 중단합니다(충돌 방지): " + ", ".join(l[3:] for l in dirty[:3]))
-run("git", "checkout", "--", "data/tracker", "data/pos", check=False)   # 이전에 중단된 수집의 찌꺼기 정리
+run("git", "checkout", "--", "data/tracker", "data/pos", check=False)
+run("git", "checkout", "--", "data/check", check=False)   # 이전에 중단된 수집의 찌꺼기 정리
 run("git", "pull", "--rebase", "--autostash", "-q")
 remote = run("git", "remote", "get-url", "origin").stdout.strip()
 m = re.search(r"github\.com[:/]([^/]+)/([^/.]+)", remote)
@@ -85,6 +86,11 @@ else:
     run("git", "checkout", "--", "data/pos", check=False)
     note("포지션·수급 수집 실패 — 올리지 않았습니다(코드 %d)." % code)
     problems += 1
+
+# (1-2) 서버의 자체 검증 기록을 저장소에도 보관(배포본을 못 읽는 날에도 적중 기록이 끊기지 않게)
+code, last = collect("selfcheck.py", env, "--carry")
+if code == 0 and os.path.isdir(os.path.join("data", "check")):
+    note("자체 검증 기록을 보관했습니다." if publish("data/check", "자체 검증 기록 보관(PC)") else "자체 검증 기록: 바뀐 내용이 없습니다.")
 
 # (2) SEC
 ua = os.environ.get("SEC_USER_AGENT", "").strip()

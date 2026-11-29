@@ -100,6 +100,10 @@ for (const ev of ['pointerdown', 'pointermove']) document.addEventListener(ev, e
 }, { passive: true });
 
 /* ───────── 만기별 예상 범위 · 실적 발표 ───────── */
+// 예상 범위의 과거 확인(tools/em_check.py → data/em_check.json, SPY·QQQ)
+let EMCHK = null, emAt = 0;
+async function loadEmCheck() { if (EMCHK || Date.now() - emAt < 6e4) return; emAt = Date.now(); try { EMCHK = await jget('data/em_check.json', 8000); IDB.set('emchk', EMCHK); } catch (e) { try { EMCHK = (await IDB.get('emchk')) || null; } catch (x) { } } if (EMCHK && view !== 'acct') softRender(); }
+const emStat = days => { const H = EMCHK && EMCHK.horizons; return !H || days > 40 ? null : H[days <= 3 ? '1d' : days <= 14 ? '1w' : '4w']; };   // 40일보다 먼 만기는 확인하지 않았다
 const dLabel = d => esc(String(d).slice(2).replace(/-/g, '.'));
 function coneChart(em, mark) {
   const rows = em.rows.filter(r => daysLeft(r[0]) <= 400 && r[0] >= new Date().toISOString().slice(0, 10)); if (rows.length < 2) return '';
@@ -113,8 +117,14 @@ function coneChart(em, mark) {
 const emRange = (spot, r) => { const f = v => v.toLocaleString('en-US', { maximumFractionDigits: spot >= 1000 ? 0 : 1 }); return f(Math.max(0, spot - r[2])) + ' ~ ' + f(spot + r[2]); };
 function emBlock(em, earnDate) {
   const today = new Date().toISOString().slice(0, 10), rows = (em.rows || []).filter(r => r[0] >= today); if (!rows.length) return '<p class="muted small">남은 만기 자료가 없습니다.</p>';
-  const spot = em.spot, tr = r => `<tr><td>${dLabel(r[0])}<div class="small muted">${daysLeft(r[0])}일${r[3] ? ' · 호가 넓음' : ''}</div></td><td class="n">±${(r[2] / spot * 100).toFixed(1)}%</td><td class="n">${emRange(spot, r)}</td></tr>`, head = '<thead><tr><th>만기일</th><th class="n">예상 폭</th><th class="n">범위</th></tr></thead>';
-  return `<p class="small muted" style="margin:0 0 6px">기준 가격 <b>${spot.toLocaleString('en-US', { maximumFractionDigits: 2 })}</b> (${esc(em.asof)} 호가)${em.proxy ? ' · ' + esc(em.proxy) + ' ETF 기준' : ''}</p>${coneChart(em, earnDate)}<div class="tw"><table>${head}<tbody>${rows.slice(0, 6).map(tr).join('')}</tbody></table></div>${rows.length > 6 ? `<details style="margin-top:6px"><summary class="small b" style="cursor:pointer">먼 만기 ${rows.length - 6}개 더 보기</summary><div class="tw"><table>${head}<tbody>${rows.slice(6).map(tr).join('')}</tbody></table></div></details>` : ''}<p class="small muted" style="margin:8px 0 0">등가격 콜+풋 가격으로 계산한 <b>시장이 값 매긴 변동폭</b>입니다. 방향이나 목표가가 아니며, 이 범위 안에서 끝날 가능성은 대략 55~60%(1.25배 범위는 약 68%)인 근사치라 벗어나는 일이 흔합니다. 자료: Nasdaq 옵션 호가.</p>`;
+  loadEmCheck(); const wide = r => { const s = emStat(daysLeft(r[0])); return s ? `<div class="small muted">90% ${emRange(spot, [r[0], r[1], r[2] * s.m90])}</div>` : ''; };
+  const spot = em.spot, tr = r => `<tr><td>${dLabel(r[0])}<div class="small muted">${daysLeft(r[0])}일${r[3] ? ' · 호가 넓음' : ''}</div></td><td class="n">±${(r[2] / spot * 100).toFixed(1)}%</td><td class="n">${emRange(spot, r)}${wide(r)}</td></tr>`, head = '<thead><tr><th>만기일</th><th class="n">예상 폭</th><th class="n">범위</th></tr></thead>';
+  return `<p class="small muted" style="margin:0 0 6px">기준 가격 <b>${spot.toLocaleString('en-US', { maximumFractionDigits: 2 })}</b> (${esc(em.asof)} 호가)${em.proxy ? ' · ' + esc(em.proxy) + ' ETF 기준' : ''}</p>${coneChart(em, earnDate)}<div class="tw"><table>${head}<tbody>${rows.slice(0, 6).map(tr).join('')}</tbody></table></div>${rows.length > 6 ? `<details style="margin-top:6px"><summary class="small b" style="cursor:pointer">먼 만기 ${rows.length - 6}개 더 보기</summary><div class="tw"><table>${head}<tbody>${rows.slice(6).map(tr).join('')}</tbody></table></div></details>` : ''}<p class="small muted" style="margin:8px 0 0">등가격 콜+풋 가격으로 계산한 <b>시장이 값 매긴 변동폭</b>입니다. 방향이나 목표가가 아닙니다. ${emNote()} 자료: Nasdaq 옵션 호가.</p>`;
+}
+function emNote() {
+  const H = EMCHK && EMCHK.horizons; if (!H) return '범위 안에서 끝날 가능성은 대략 60%라 벗어나는 일이 흔합니다.';
+  const p = k => (H[k].in1 * 100).toFixed(0) + '%';
+  return `SPY·QQQ ${esc(EMCHK.symbols.SPY[0].slice(0, 4))}~${esc(EMCHK.symbols.SPY[1].slice(0, 4))}년 확인: 이 범위 안에서 끝난 비율은 1일 ${p('1d')}, 1주 ${p('1w')}, 4주 ${p('4w')}로 <b>열 번 중 네 번은 벗어났습니다</b>. 작은 글씨 ‘90%’는 같은 자료에서 열 번 중 아홉 번이 들어간 폭입니다. 개별 종목은 설정의 ‘실제 적중 기록’으로 확인 중입니다.`;
 }
 function earnMove(em, date, time) {
   if (!em || !date) return null; const rows = em.rows || [], inc = r => (time === 'pre' ? r[0] >= date : r[0] > date);

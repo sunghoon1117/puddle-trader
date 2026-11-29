@@ -4,7 +4,7 @@
 - 한 종목이 실패해도 기존 데이터를 유지하고 manifest.json 에 실패 목록을 남긴다.
 - 앱은 manifest.json(수 KB)만 주기적으로 확인하고 바뀐 종목만 내려받는다.
 """
-import json, os, sys, time, math, urllib.request, urllib.parse
+import datetime as dt, json, os, sys, time, math, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,16 +31,28 @@ def http(url, timeout=25):
     raise last
 
 
+def bar_date(sym, t):
+    """야후 일봉 시각 → 거래일(YYYY-MM-DD). 환율(=X)은 서머타임 때 전날 23시(UTC)로 찍히고 주말에는 현재가 조각이 붙는다
+    → 2시간을 더하고, 토·일은 직전 금요일로 본다(뒤에 온 값이 그날의 마지막 값)."""
+    if not sym.endswith("=X"):
+        return time.strftime("%Y-%m-%d", time.gmtime(t))
+    d = dt.datetime.fromtimestamp(t + 7200, dt.timezone.utc).date()
+    while d.weekday() >= 5:
+        d -= dt.timedelta(days=1)
+    return d.isoformat()
+
+
 def fetch_chart(sym, full):
     q = f"period1=0&period2={int(time.time()) + 86400}&interval=1d" if full else "range=1mo&interval=1d"
     j = http(f"https://{{H}}/v8/finance/chart/{urllib.parse.quote(sym)}?{q}")
     r = j["chart"]["result"][0]
     ts, cl = r["timestamp"], r["indicators"]["quote"][0]["close"]
-    d, c = [], []
+    bars = {}
     for t, v in zip(ts, cl):
         if v is not None and math.isfinite(v):
-            d.append(time.strftime("%Y-%m-%d", time.gmtime(t)))
-            c.append(round(v, 4))
+            bars[bar_date(sym, t)] = round(v, 4)
+    d = sorted(bars)
+    c = [bars[x] for x in d]
     meta = r.get("meta", {})
     return d, c, {"mt": meta.get("regularMarketTime"), "p": meta.get("regularMarketPrice")}
 
@@ -97,6 +109,9 @@ def update_symbol(sym, force_full):
     if len(c) < (20 if full else 5):
         raise RuntimeError("데이터 부족")
     if old and not full:
+        if sym.endswith("=X"):                  # 예전 방식으로 저장된 주말 날짜는 버린다
+            keep = [(a, b) for a, b in zip(old["d"], old["c"]) if dt.date.fromisoformat(a).weekday() < 5]
+            old = {**old, "d": [a for a, _ in keep], "c": [b for _, b in keep]}
         m = dict(zip(old["d"], old["c"]))
         m.update(dict(zip(d, c)))           # 최근 봉(장중 잠정치 포함)은 새 값으로 덮어씀
         d = sorted(m)

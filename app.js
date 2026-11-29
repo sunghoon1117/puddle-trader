@@ -94,8 +94,10 @@ const proxyBase = () => LIVE_URL;
 const localApi = () => /^https?:/.test(location.protocol) && !/github\.io$/.test(location.hostname);   // PC 서버(server.py)의 /api 를 쓸 수 있는 곳
 async function jget(url, ms = 12000, opt) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, Object.assign({ signal: c.signal }, opt)); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }
 async function putPX(sym, o) { PX[sym] = o; IDB.set('px:' + sym, o); }
-function parseYahoo(j) { const r = j.chart.result[0], ts = r.timestamp, q = r.indicators.quote[0].close, d = [], c = []; for (let i = 0; i < ts.length; i++) if (q[i] != null) { d.push(new Date(ts[i] * 1000).toISOString().slice(0, 10)); c.push(+q[i].toFixed(4)); } if (c.length < 5) throw new Error('데이터 부족'); return { d, c, mt: r.meta.regularMarketTime }; }
-function merge(old, nw) { if (!old || old.c.length < 100) return nw; const m = new Map(old.d.map((d, i) => [d, old.c[i]])); nw.d.forEach((d, i) => m.set(d, nw.c[i])); const d = [...m.keys()].sort(); return { d, c: d.map(x => m.get(x)), t: Date.now(), mt: nw.mt }; }
+// 야후 일봉 시각 → 거래일. 환율(=X)은 서머타임 때 전날 23시(UTC)로 찍히고 주말에는 현재가 조각이 붙는다 → 2시간을 더하고 토·일은 직전 금요일
+function barDay(sym, t) { if (!/=X$/.test(sym || '')) return new Date(t * 1000).toISOString().slice(0, 10); const d = new Date((t + 7200) * 1000); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setTime(d.getTime() - 864e5); return d.toISOString().slice(0, 10); }
+function parseYahoo(j) { const r = j.chart.result[0], ts = r.timestamp, q = r.indicators.quote[0].close, d = [], c = []; for (let i = 0; i < ts.length; i++) if (q[i] != null) { const day = barDay(r.meta && r.meta.symbol, ts[i]); if (d.at(-1) === day) c[c.length - 1] = +q[i].toFixed(4); else { d.push(day); c.push(+q[i].toFixed(4)); } } if (c.length < 5) throw new Error('데이터 부족'); return { d, c, mt: r.meta.regularMarketTime, fx: /=X$/.test((r.meta && r.meta.symbol) || '') }; }
+function merge(old, nw) { if (!old || old.c.length < 100) return nw; const m = new Map(old.d.map((d, i) => [d, old.c[i]]).filter(([d]) => !nw.fx || ![0, 6].includes(new Date(d).getUTCDay()))); nw.d.forEach((d, i) => m.set(d, nw.c[i])); const d = [...m.keys()].sort(); return { d, c: d.map(x => m.get(x)), t: Date.now(), mt: nw.mt }; }
 async function fetchLive(sym, rng) {
   const e = encodeURIComponent(sym), routes = [];   // 제3자 프록시·직접 호출 없이 우리 워커와 PC 서버만(보유 종목 티커가 다른 곳으로 새지 않게)
   if (proxyBase()) routes.push(proxyBase() + `/api/chart?s=${e}&range=${rng}`);
@@ -164,7 +166,7 @@ async function liveTick() {
     for (const b of bases) {
       try {
         const j = await jget(`${b}/api/batch?s=${encodeURIComponent(syms.join(','))}&range=5d`, 8000, { cache: 'no-store' }); let n = 0;
-        let chg = 0; for (const s in j) { const o = j[s]; if (o && o.c && o.c.length && PX[s]) { const sig0 = PX[s].c.at(-1) + '|' + PX[s].d.at(-1) + '|' + (PX[s].mt || 0); PX[s] = merge(PX[s], { d: o.d, c: o.c, mt: o.mt }); PX[s].t = Date.now(); if (PX[s].c.at(-1) + '|' + PX[s].d.at(-1) + '|' + (PX[s].mt || 0) !== sig0) { IDB.set('px:' + s, PX[s]); chg++; } n++; } }
+        let chg = 0; for (const s in j) { const o = j[s]; if (o && o.c && o.c.length && PX[s]) { const sig0 = PX[s].c.at(-1) + '|' + PX[s].d.at(-1) + '|' + (PX[s].mt || 0); PX[s] = merge(PX[s], { d: o.d, c: o.c, mt: o.mt, fx: /=X$/.test(s) }); PX[s].t = Date.now(); if (PX[s].c.at(-1) + '|' + PX[s].d.at(-1) + '|' + (PX[s].mt || 0) !== sig0) { IDB.set('px:' + s, PX[s]); chg++; } n++; } }
         if (n) { liveAt = Date.now(); if (chg) { recompute(); softRender(); } else renderFresh(); break; }
       } catch (e) { /* 다음 경로 */ }
     }
@@ -803,12 +805,36 @@ function verifyCard() {
   } else h += '<p class="muted small" style="margin:0">시세가 모이면 자동으로 계산합니다.</p>';
   return h + `<div class="row" style="margin-top:8px"><button class="btn sm" id="btRun" ${btBusy ? 'disabled' : ''}>${btBusy ? '계산 중…' : '다시 계산'}</button></div></div>`;
 }
+// 자체 검증(tools/selfcheck.py)과 과거 확인 연구 결과
+let CHK = null, STUDY = null, chkAt = 0;
+async function loadCheck() {
+  if (Date.now() - chkAt < 10 * 60e3) return; chkAt = Date.now(); let got = false;
+  try { CHK = await jget('data/check/report.json?t=' + Math.floor(Date.now() / 6e5), 8000, { cache: 'no-store' }); IDB.set('chk', CHK); got = true; } catch (e) { try { CHK = CHK || (await IDB.get('chk')) || null; } catch (x) { } }
+  try { STUDY = await jget('data/signal_study.json', 8000); IDB.set('study', STUDY); got = true; } catch (e) { try { STUDY = STUDY || (await IDB.get('study')) || null; } catch (x) { } }
+  loadEmCheck(); if (view === 'set' && (got || CHK || STUDY)) softRender();
+}
+function checkCard() {
+  loadCheck(); const p = v => v == null ? '–' : (v * 100).toFixed(0) + '%', pp = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%p';
+  let h = `<div class="card"><h2>자동 검증 <span class="muted small">매일 스스로 점검 · 서버에서 실행</span></h2>`;
+  if (!CHK) h += '<p class="muted small" style="margin:0">아직 검증 결과가 없거나 불러오는 중입니다.</p>';
+  else {
+    const fail = CHK.checks.filter(c => !c.ok), item = c => `<div class="row small" style="padding:5px 0;flex-wrap:nowrap;align-items:flex-start">${pill(c.ok ? (c.kind === 'skip' ? '생략' : '통과') : '문제', c.ok ? (c.kind === 'skip' ? 'mut' : 'good') : 'bad')}<span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(c.name)}<span class="muted"> — ${esc(c.detail)}</span></span></div>`;
+    h += `<p style="margin:0 0 6px"><b class="${fail.length ? 'neg' : 'pos'}">검사 ${esc(CHK.checks.length)}개 중 문제 ${fail.length}개</b> <span class="small muted">${new Date(CHK.t * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', hour12: false })}${Date.now() / 1000 - CHK.t > 2.5 * 86400 ? ' · 이틀 넘게 갱신되지 않음' : ''}</span></p>${fail.map(item).join('')}<details><summary class="small b" style="cursor:pointer">통과한 검사 보기</summary>${CHK.checks.filter(c => c.ok).map(item).join('')}</details>`;
+    const F = CHK.forward || {}, em = F.em || {}, sg = F.signals || {}, w = F.walls || {};
+    const line = (name, x, text) => `<dt>${name}</dt><dd>${x && x.n ? text(x) : `<span class="muted">결과 대기${x && x.wait ? ' ' + esc(x.wait) + '건' : ''}</span>`}</dd>`;
+    h += `<h3>실제 적중 기록 <span class="muted small">${esc(F.since || '')}부터 · 앱이 낸 값을 나중에 맞춰 봄</span></h3><dl class="kv">${[['1d', '예상 범위 안(1일)'], ['1w', '예상 범위 안(1주)'], ['4w', '예상 범위 안(4주)']].map(([k, n]) => line(n, em[k], x => `${p(x.in1)} <span class="muted small">(${esc(x.n)}건)</span>`)).join('')}${[['20', '새 신호 20일 뒤 오름'], ['60', '새 신호 60일 뒤 오름']].map(([k, n]) => line(n, sg[k], x => `${p(x.win)} <span class="muted small">(아무 날 ${p(x.baseWin)}, ${esc(x.n)}건)</span>`)).join('')}${[['call', '콜 벽 넘어 마감'], ['put', '풋 벽 넘어 마감']].map(([k, n]) => line(n, w[k], x => `${p(x.beyond)} <span class="muted small">(${esc(x.n)}건)</span>`)).join('')}${line('실적 추정일 오차(중앙값)', F.earn, x => `${esc(x.medianDays)}일 <span class="muted small">(${esc(x.n)}건)</span>`)}</dl><p class="small muted" style="margin:6px 0 0">신호는 기본 규칙 기준이라 이 기기의 자동 보정 값과 다를 수 있습니다. 건수가 적을 때의 비율은 우연일 수 있습니다.</p>`;
+  }
+  const S0 = STUDY, E0 = EMCHK && EMCHK.horizons;
+  if (S0 || E0) h += `<h3>과거 자료로 확인한 정확도</h3><dl class="kv">${E0 ? `${[['1d', '1일'], ['1w', '1주'], ['4w', '4주']].map(([k, n]) => `<dt>예상 범위 안(${n})</dt><dd>${p(E0[k] && E0[k].in1)}</dd>`).join('')}<dt>감마 계산 오차(중앙값)</dt><dd>${(EMCHK.gamma.medianAbs * 100).toFixed(1)}%</dd>` : ''}${S0 ? `<dt>신호 60일 초과수익 ~${esc(+S0.split.slice(0, 4) - 1)}</dt><dd>${pp(S0.current.train.excess)}</dd><dt>신호 60일 초과수익 ${esc(S0.split.slice(0, 4))}~</dt><dd>${pp(S0.current.test.excess)}</dd><dt class="small">└ 95% 구간</dt><dd class="small muted">${pp(S0.currentCI[0])} ~ ${pp(S0.currentCI[1])}</dd><dt>개선 후보 시험</dt><dd>${esc(S0.tried)}개 중 채택 ${S0.adopt ? 1 : 0}개</dd>` : ''}</dl>`;
+  if (S0) h += `<p class="small muted" style="margin:6px 0 0"><b>${S0.currentCI[0] > 0 ? '신호의 우위가 최근 구간에서 확인됩니다.' : '매수 신호가 ‘아무 날’보다 낫다는 것은 통계적으로 확실하지 않습니다(95% 구간에 0 포함).'}</b> 개선 후보는 앞 구간에서 하나를 고른 뒤 뒤 구간에서 확실히 나을 때만 채택합니다. 상승한 종목 위주라 좋게 보일 수 있습니다.</p>`;
+  return h + '</div>';
+}
 function vSet() {
   const st = S.settings, f = freshness(); let h = '';
   h += `<div class="card"><h2>데이터 상태 <span class="pill ${f.k === 'ok' ? 'good' : f.k === 'warn' ? 'warn' : 'bad'}">${f.k === 'ok' ? '정상' : f.k === 'warn' ? '지연' : '오래됨'}</span></h2><p class="small muted" style="margin:0 0 8px">${esc(f.d)}</p><div class="row"><button class="btn pri" id="btnNow">지금 새로고침</button><label class="chk" style="padding:0"><input type="checkbox" id="oAuto" ${st.auto ? 'checked' : ''}><span>자동 갱신</span></label></div></div>`;
   h += `<div class="card"><h2>내 매매 기준</h2><div class="form"><label class="f">목표 현금 비중 %<input id="cCash" inputmode="decimal" value="${st.cashTarget}"></label><label class="f">최소 유지 현금 %<input id="cRes" inputmode="decimal" value="${st.reserve}"></label><label class="f">1차 사용 %<input id="cT1" inputmode="decimal" value="${st.tranche[0]}"></label><label class="f">2차 %<input id="cT2" inputmode="decimal" value="${st.tranche[1]}"></label><label class="f">3차 %<input id="cT3" inputmode="decimal" value="${st.tranche[2]}"></label><label class="f">단일 종목 최대 %<input id="cMaxP" inputmode="decimal" value="${st.maxPos}"></label><label class="f">레버리지 합계 한도 %<input id="cMaxL" inputmode="decimal" value="${st.maxLev}"></label><label class="f">테마<select id="cTheme">${[['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(([v, t]) => `<option value="${v}" ${st.theme === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
   <label class="chk"><input type="checkbox" id="oNotify" ${st.notify ? 'checked' : ''}><span>새 매수 신호 알림 (앱을 열어 둔 동안)</span></label><div class="row"><button class="btn pri" id="cSave">저장</button><button class="btn" id="cReset">기본값</button></div></div>`;
-  h += verifyCard();
+  h += verifyCard() + checkCard();
   h += `<div class="card"><h2>앱 · 백업</h2><dl class="kv"><dt>현재 버전</dt><dd>${esc(APP_V || '확인 중')}</dd></dl><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnUpd">업데이트 확인</button><button class="btn sm" id="btnHard">캐시 비우고 새로고침</button><button class="btn sm" id="bkExp">백업 내보내기</button><button class="btn sm" id="bkImp">백업 불러오기</button>${window.__pwa ? '<button class="btn sm pri" id="pwaInstall">홈 화면에 설치</button>' : ''}<a class="btn sm" href="guide.html" style="text-decoration:none">사용 설명서</a></div><input type="file" id="bkFile" accept=".json" hidden><p class="small muted">보유·기록은 이 기기에만 저장됩니다.</p></div>`;
   $('#v-set').innerHTML = h;
 }

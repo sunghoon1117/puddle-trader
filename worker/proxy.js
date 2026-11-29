@@ -7,6 +7,8 @@ const UA = { 'user-agent': 'puddle-trader/1.0 (personal research)' };
 const SYM = /^[A-Z0-9.^=-]{1,15}$/;
 const RANGES = ['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'max'];
 const INTERVALS = ['1d', '1h', '30m', '15m'];
+// 야후 일봉 시각 → 거래일. 환율(=X)은 서머타임 때 전날 23시(UTC)로 찍히고 주말에는 현재가 조각이 붙는다 → 2시간을 더하고 토·일은 직전 금요일
+const barDay = (sym, t) => { if (!sym.endsWith('=X')) return new Date(t * 1000).toISOString().slice(0, 10); const d = new Date((t + 7200) * 1000); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setTime(d.getTime() - 864e5); return d.toISOString().slice(0, 10); };
 const okOrigin = (o, env) => !!o && (o === (env && env.APP_ORIGIN) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o));
 
 export default {
@@ -30,7 +32,7 @@ export default {
           try {
             const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=${rng}&interval=1d`, { headers: UA, cf: { cacheTtl: 10, cacheEverything: true } });
             if (!r.ok) continue; const res = (await r.json()).chart.result[0], d = [], c = [];
-            res.timestamp.forEach((t, i) => { const v = res.indicators.quote[0].close[i]; if (v != null) { d.push(new Date(t * 1000).toISOString().slice(0, 10)); c.push(+v.toFixed(4)); } });
+            res.timestamp.forEach((t, i) => { const v = res.indicators.quote[0].close[i]; if (v != null) { const day = barDay(s, t); if (d[d.length - 1] === day) c[c.length - 1] = +v.toFixed(4); else { d.push(day); c.push(+v.toFixed(4)); } } });
             return [s, { d, c, mt: res.meta && res.meta.regularMarketTime }];
           } catch (e) { /* 다음 호스트 */ }
         }

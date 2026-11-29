@@ -12,6 +12,8 @@
 | `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 거래량·감마 추정·델타는 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정, S&P500 은 SPY 대용, 종목별 벽을 `wallLog` 에 누적), 옵션 미결제약정(OCC), 선물 롱·숏(CFTC 주간), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋; SPX 는 SPY 대용, VIX 없음)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 하루 1회, 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
 | `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭, 이중 바닥·천장, 헤드앤숄더)과 그 과거 확인. 화면의 확대·이동·직접 선 긋기(`S.draws`)는 `app.js`. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
 | `tools/wall_check.py`, `data/wall_check.json` | 옵션 벽·맥스페인의 과거 확인(SPY·QQQ 2008~2025, 같은 거리의 아무 선과 비교). 결과: 막거나 받치거나 끌어당기는 효과 없음. 원자료(약 1GB, GitHub lambdaclass/options_portfolio_backtester data-v1, 원출처 불명)는 저장소에 넣지 않으며 받기 전에 사용자 허락. 실행에는 pyarrow·numpy |
+| `tools/selfcheck.py`, `selfcheck_js.js`, `data/check/*.json` | 자체 검증: 계산·미래 참조 검사(실패 시 배포 중단), 다른 출처와 종가 대조 등 자료 검사(이틀 연속 문제면 실행 실패 메일), 앱이 낸 값(예상 범위·신호·벽·실적 추정일)의 실제 적중 기록. 매일 06시(UTC)·수동·push 때 전체, 그 밖에는 `--carry`. 기록은 배포본에 이어 쓰고 PC 예약 작업이 저장소에도 보관 |
+| `tools/em_check.py`, `signal_study.js` | 연구용(결과만 `data/em_check.json`, `signal_study.json`): 예상 범위 적중률·감마 오차(과거 옵션 자료 필요), 매수 신호 개선 후보의 표본 외 시험. 신호는 확인 구간에서 확실히 나을 때만 바꾼다 |
 | `bt-worker.js` | 백그라운드 검증·자동 보정(기준선 비교, 표본 외, 중립 ETF) |
 | `app.js`, `styles.css`, `index.html`, `sw.js`, `manifest.webmanifest`, `guide.html` | 모바일 우선 UI(오늘·종목·시장·거물·내 계좌, 헤더의 ⚙설정), 서비스 워커, 사용 설명서 |
 | `worker/proxy.js`, `worker/wrangler.toml` | Cloudflare Worker: `/api/batch`(실시간 시세), `/api/chart`, `/api/search`(종목 검색), `/api/fund`(재무 원자료). 비밀 키 없음. 앱 주소·localhost Origin 만 응답 + 접속 IP 당 1분 200회 제한(`ratelimits`) |
@@ -47,6 +49,8 @@ gh workflow run update-data.yml            # 서버 갱신·배포 수동 실행
 - Windows 기본 인코딩(cp949): 파이썬 파일 입출력에 항상 `encoding="utf8"`.
 - PowerShell 큰따옴표 문자열 안의 JS 템플릿(`` ` ``, `${}`)은 깨진다 → 코드 수정은 Edit/Write 도구 또는 파이썬 스크립트로. PowerShell 의 `R` 은 `Invoke-History` 별칭이다.
 - 야후 `range=max` 는 월봉 → 일봉 전체는 `period1=0&interval=1d`.
+- 환율(`=X`) 일봉은 서머타임 때 전날 23시(UTC)로 찍히고 주말 현재가 조각이 붙는다 → `bar_date`/`barDay`(수집기·워커·앱, PC 서버는 수집기 것을 씀. 같은 규칙).
+- 한국 개별주 종가는 야후(정규장)를 쓴다. 네이버 일봉은 장 마감 후 거래가 섞여 KODEX 200 과 덜 맞았다(2026-11-29 확인).
 - **보안 규칙**: 화면에 넣는 값은 `esc()`(링크는 `safeUrl()`)를 거친다. 백업 복원(`restoreBackup`)은 아는 항목만 새로 만들므로 저장 항목을 추가하면 여기에도 추가(안 하면 복원 때 사라짐). CSP `connect-src` 는 워커 주소 하나만 허용 → 주소를 바꾸면 `index.html` 과 `data/live.json` 을 함께 수정. 새 화면 파일은 `server.py` 의 `APP_FILES`·`sw.js`·배포 워크플로에 추가. 외부 GitHub 액션은 커밋 해시로 고정(자동 갱신 없음 → 가끔 새 버전 확인).
 - 같은 GitHub 계정의 다른 Pages 사이트는 이 앱과 저장 공간(localStorage)·Origin 을 공유한다(2026-11-28 현재 Pages 는 이 저장소뿐). 다른 사이트를 올리기 전에 검토.
 - AI 기능을 다시 만들 경우 Origin 확인만으로는 누구나 호출할 수 있으므로 별도 인증이 필요하다.
