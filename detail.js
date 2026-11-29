@@ -75,7 +75,7 @@ function dtDraw(cv, s, days) {
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
   const cs = getComputedStyle(document.documentElement), col = v => cs.getPropertyValue(v).trim(); let lo = Infinity, hi = -Infinity; for (let i = s0; i < n; i++) { lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); } if (hi === lo) { hi += 1; lo -= 1; } const pad = (hi - lo) * .06; lo -= pad; hi += pad;
   const pl = 6, pr = 52, pt = 8, pb = 18, X = i => pl + (i - s0) / Math.max(1, n - 1 - s0) * (W - pl - pr), Y = v => pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb);
-  g.font = '11px system-ui'; g.fillStyle = col('--mut'); g.strokeStyle = col('--line'); g.lineWidth = 1;
+  g.font = CFONT; g.fillStyle = col('--mut'); g.strokeStyle = col('--line'); g.lineWidth = 1;
   for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); g.beginPath(); g.moveTo(pl, y); g.lineTo(W - pr, y); g.stroke(); g.fillText(Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(Math.abs(v) < 10 ? 2 : 1), W - pr + 4, y + 4); }
   g.strokeStyle = col('--acc'); g.lineWidth = 1.8; g.beginPath(); let st = false; const step = Math.max(1, Math.floor((n - s0) / 900)); for (let i = s0; i < n; i += step) { const x = X(i), y = Y(s.v[i]); st ? g.lineTo(x, y) : (g.moveTo(x, y), st = true); } g.lineTo(X(n - 1), Y(s.v[n - 1])); g.stroke();
   g.fillStyle = col('--mut'); g.fillText(s.d[s0], pl, H - 4); g.textAlign = 'right'; g.fillText(s.d[n - 1], W - pr, H - 4); g.textAlign = 'left';

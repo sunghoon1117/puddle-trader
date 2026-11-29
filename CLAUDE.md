@@ -9,8 +9,9 @@
 | `engine.js` | **공용 엔진**: 지표·신호·3관점 점수·차수·이벤트연구·시뮬레이션·자동 보정. 브라우저와 Web Worker 양쪽에서 실행. 라이브 추천과 백테스트가 같은 코드를 쓴다 |
 | `detail.js` | 카드 재배치 도우미(`reorderCards`), 지표 클릭 상세 시트(`data-dt` 키: px/mac/wk/dd/per/va/val/sv/kr/cot/fear/cnn 등), 종목 탭의 신호 근거·고점 대비 하락·투자지표 카드, 종목 검색 추가. `app.js` 보다 먼저 로드 |
 | `weekend.js` | 장외·주말 시장 카드(나스닥100·종합 지수 직전 종가). 선물·코인은 표시하지 않음. IG 'Weekend US Tech 100' 은 CFD 라 무료 시세가 없어 외부 링크로만 연결, 점수 미반영 |
-| `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 거래량·감마 추정은 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정), 옵션 미결제약정(OCC), 선물 롱·숏(CFTC 주간), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋; SPX 는 SPY 대용, VIX 없음)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 하루 1회, 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
-| `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭)과 그 과거 확인. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
+| `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 거래량·감마 추정·델타는 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정, S&P500 은 SPY 대용, 종목별 벽을 `wallLog` 에 누적), 옵션 미결제약정(OCC), 선물 롱·숏(CFTC 주간), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋; SPX 는 SPY 대용, VIX 없음)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 하루 1회, 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
+| `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭, 이중 바닥·천장, 헤드앤숄더)과 그 과거 확인. 화면의 확대·이동·직접 선 긋기(`S.draws`)는 `app.js`. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
+| `tools/wall_check.py`, `data/wall_check.json` | 옵션 벽·맥스페인의 과거 확인(SPY·QQQ 2008~2025, 같은 거리의 아무 선과 비교). 결과: 막거나 받치거나 끌어당기는 효과 없음. 원자료(약 1GB, GitHub lambdaclass/options_portfolio_backtester data-v1, 원출처 불명)는 저장소에 넣지 않으며 받기 전에 사용자 허락. 실행에는 pyarrow·numpy |
 | `bt-worker.js` | 백그라운드 검증·자동 보정(기준선 비교, 표본 외, 중립 ETF) |
 | `app.js`, `styles.css`, `index.html`, `sw.js`, `manifest.webmanifest`, `guide.html` | 모바일 우선 UI(오늘·종목·시장·거물·내 계좌, 헤더의 ⚙설정), 서비스 워커, 사용 설명서 |
 | `worker/proxy.js`, `worker/wrangler.toml` | Cloudflare Worker: `/api/batch`(실시간 시세), `/api/chart`, `/api/search`(종목 검색), `/api/fund`(재무 원자료). 비밀 키 없음. 앱 주소·localhost Origin 만 응답 + 접속 IP 당 1분 200회 제한(`ratelimits`) |

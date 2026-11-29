@@ -341,13 +341,19 @@ def implied_vol(price, s, k, t, r, call):
     return (lo + hi) / 2
 
 
+def bs_delta(s, k, t, r, v, call):
+    d1 = (math.log(s / k) + (r + v * v / 2) * t) / (v * math.sqrt(t))
+    return norm_cdf(d1) if call else norm_cdf(d1) - 1
+
+
 def bs_gamma(s, k, t, r, v):
     d1 = (math.log(s / k) + (r + v * v / 2) * t) / (v * math.sqrt(t))
     return math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (s * v * math.sqrt(t))
 
 
 def option_flows(ch, picks, rate, oi=None):
-    """행사가별 [행사가, 콜 거래량, 풋 거래량, 콜 감마, 풋 감마].
+    """행사가별 [행사가, 콜 거래량, 풋 거래량, 콜 감마, 풋 감마, 콜 델타, 풋 델타].
+    델타 = |델타| × 미결제약정 × 100 × S (천 달러).
     감마 = 기초자산이 1% 움직일 때 옵션 매도·매수자가 헤지해야 하는 금액의 크기(천 달러) = 감마 × 미결제약정 × 100 × S² × 1%.
     미결제약정은 OCC 값(oi: 만기→행사가→[콜,풋]), 없으면 호가표 값. 내재변동성은 외가격 쪽 호가 중간값에서 구한다.
     딜러가 어느 쪽인지는 알 수 없어 부호는 화면에서 '가정'으로만 붙인다."""
@@ -368,15 +374,18 @@ def option_flows(ch, picks, rate, oi=None):
             coi, poi = occ.get(k, (0, 0)) if occ is not None else (c["oi"], p["oi"])
             oi_all += coi + poi
             oi_ok += coi + poi if iv else 0
-            row = [c["vol"], p["vol"], g * coi, g * poi]
+            unit = 100 * s / 1000
+            dc = bs_delta(s, k, t, rate, iv, True) * unit if iv else 0
+            dp = -bs_delta(s, k, t, rate, iv, False) * unit if iv else 0
+            row = [c["vol"], p["vol"], g * coi, g * poi, dc * coi, dp * poi]
             if any(row):
                 rows[k] = row
-                a = total.setdefault(k, [0, 0, 0, 0])
-                for i in range(4):
+                a = total.setdefault(k, [0, 0, 0, 0, 0, 0])
+                for i in range(6):
                     a[i] += row[i]
 
     def pack(m):
-        return [[k, m[k][0], m[k][1], round(m[k][2]), round(m[k][3])] for k in sorted(m)]
+        return [[k, m[k][0], m[k][1]] + [round(x) for x in m[k][2:]] for k in sorted(m)]
 
     if not total:
         raise RuntimeError("거래량·감마 자료 없음")
@@ -445,6 +454,20 @@ def earnings(sym, cal, today):
     return {"next": nxt, "past": past}
 
 
+def record_walls(cur, o, today):
+    """앞으로 이 종목들로도 확인할 수 있게 그날의 벽(가까운 만기·전체)을 쌓아 둔다 [수집일, 기준가, 만기, 콜 벽, 풋 벽]"""
+    spot = o.get("spot")
+    if not spot:
+        return
+    log = [r for r in cur.get("wallLog", []) if r[0] != today]
+    soon = [e for e in o["expiries"] if 3 <= (dt.date.fromisoformat(e["d"]) - dt.date.fromisoformat(today)).days <= 10]
+    for e in soon[:1] + [{"d": "all", "strikes": o["all"]["strikes"]}]:
+        up = [r for r in e["strikes"] if spot <= r[0] <= spot * 1.4 and r[1]]
+        dn = [r for r in e["strikes"] if spot * 0.6 <= r[0] <= spot and r[2]]
+        log.append([today, round(spot, 2), e["d"], max(up, key=lambda r: r[1])[0] if up else None, max(dn, key=lambda r: r[2])[0] if dn else None])
+    cur["wallLog"] = log[-600:]
+
+
 def last_close(sym):
     """최신 종가: 배포본과 저장소 시세 중 더 새 것(PC 저장소의 시세 파일은 오래됐을 수 있다)"""
     px = site_or_local(f"px/{safe(sym)}.json", None)
@@ -489,7 +512,7 @@ def main():
 
     stocks = {w["sym"] for w in us if w.get("type") == "stock"}
     cal = run("실적 일정", lambda: earnings_calendar(stocks, today)) or {}
-    upcoming, chains = [], {}
+    upcoming, chains, ois = [], {}, {}
     irx = last_close("^IRX")
     rate = irx / 100 if irx and 0 <= irx < 20 else 0.04          # 감마 계산용 무위험 금리(미 3개월물)
     for w in us:
@@ -500,8 +523,10 @@ def main():
         chains[s] = ch
         o = run(f"{s} 옵션", lambda: options_summary(s, ch["spot"] if ch else last_close(s), today))
         oi = o.pop("_oi") if o else None
+        ois[s] = oi
         if o:
             cur["opt"] = o
+            record_walls(cur, o, today)
         si = run(f"{s} 공매도 잔고", lambda: short_interest(s)) if w.get("type") == "stock" else None
         if si:
             cur["shortInt"] = si
@@ -539,6 +564,7 @@ def main():
         if o:
             o["approxSpot"] = s == "SPX" or (s == "NDX" and not ndx_ch)
             cur["opt"] = o
+            record_walls(cur, o, today)
         ch = ndx_ch if s == "NDX" else spy_ch if s == "SPX" else None   # SPX 옵션 가격은 이 출처에 없어 SPY(ETF)의 비율로 대신한다
         if ch:
             em = run(f"{s} 예상 범위", lambda: expected_move(ch))
@@ -546,9 +572,12 @@ def main():
                 if s == "SPX":
                     em["proxy"] = "SPY"
                 cur["em"] = em
-        if s == "NDX" and ch:
-            fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, oi))
+        if ch:   # S&P500 은 SPY ETF 의 호가·미결제약정으로 대신한다(행사가는 SPY 가격)
+            use_oi = oi if s == "NDX" else ois.get("SPY")
+            fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, use_oi))
             if fl:
+                if s == "SPX":
+                    fl["proxy"] = "SPY"
                 cur["flow"] = fl
         cur["s"], cur["t"] = s, int(time.time())
         dump(rel, cur)

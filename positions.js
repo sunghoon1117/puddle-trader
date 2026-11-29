@@ -22,10 +22,21 @@ const staleNote = t => { if (!t) return ''; const h = (Date.now() / 1000 - t) / 
 
 /* ───────── 옵션 행사가별 막대 그래프(미결제약정 · 감마 추정 · 거래량) ───────── */
 const OPT_TAB = {}, OPT_ZOOM = {};
-const OPT_TABS = [['oi', '미결제약정'], ['gex', '감마(GEX) 추정'], ['vol', '거래량']];
+const OPT_TABS = [['oi', '미결제약정'], ['gex', '감마(GEX) 추정'], ['dex', '델타(DEX)'], ['vol', '거래량']];
 const OPT_ZOOMS = [['n', '좁게', .1], ['m', '보통', .25], ['w', '넓게', .4]];
 const money1 = k => { const v = Math.abs(k) * 1000, s = k < 0 ? '-' : ''; return s + (v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v / 1e3) + 'K'); };   // k: 천 달러
 const nf = v => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+// 벽의 과거 확인(tools/wall_check.py → data/wall_check.json): SPY·QQQ 에서 벽과 '같은 거리의 아무 선'을 비교
+let WALLCHK = null, wallAt = 0;
+async function loadWallCheck() { if (WALLCHK || Date.now() - wallAt < 6e4) return; wallAt = Date.now(); try { WALLCHK = await jget('data/wall_check.json', 8000); IDB.set('wallchk', WALLCHK); } catch (e) { try { WALLCHK = (await IDB.get('wallchk')) || null; } catch (x) { } } if (WALLCHK && (view === 'stock' || view === 'market')) softRender(); }
+function wallHistory(mode, days) {
+  loadWallCheck(); const A = WALLCHK && WALLCHK.all; if (!A || (mode !== 'oi' && mode !== 'gex')) return '';
+  const kind = days != null && days <= 10 ? 'weekly' : 'monthly', years = Object.values(WALLCHK.symbols).map(r => r[0].slice(0, 4)).sort()[0] + '~' + Object.values(WALLCHK.symbols).map(r => r[1].slice(0, 4)).sort().at(-1), p = v => (v * 100).toFixed(0) + '%';
+  const rows = [['콜 벽', A[`${kind}.${mode}_call`]], ['풋 벽', A[`${kind}.${mode}_put`]]].filter(r => r[1] && r[1].beyond && r[1].reject);
+  if (!rows.length) return '';
+  const gap = Math.max(...rows.flatMap(([, r]) => ['beyond', 'reject'].map(m => Math.abs(r[m].real - r[m].base)))), pain = A[kind + '.max_pain'];
+  return `<h3>벽의 과거 확인 <span class="muted small">SPY·QQQ ${esc(years)} · ${kind === 'weekly' ? '만기 약 1주 전' : '만기 약 3주 전'}</span></h3><div class="tw"><table><thead><tr><th>괄호는 아무 선</th><th class="n">닿음</th><th class="n">넘어 마감</th><th class="n">되돌림</th></tr></thead><tbody>${rows.map(([nm, r]) => `<tr><td>${nm}<div class="small muted">${esc(r.n)}회</div></td>${['touch', 'beyond', 'reject'].map(m => `<td class="n">${p(r[m].real)}<div class="small muted">(${p(r[m].base)})</div></td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="small" style="margin:6px 0 0"><b>${gap < .05 ? '벽이 가격을 막거나 받쳐 주는 효과는 확인되지 않았습니다.' : '일부 수치에 차이가 있으나 크기가 작아 믿고 쓰기 어렵습니다.'}</b> 같은 거리에 아무 선을 그은 것과 비슷했습니다.${pain && pain.pin ? ` 맥스페인 ±0.5% 안에서 만기를 맞은 비율은 ${p(pain.pin.real)}(아무 선 ${p(pain.pin.base)})로 끌려가는 모습이 없었습니다.` : ''} 개별 종목은 확인하지 않았습니다.</p>`;
+}
 /* rows: [행사가, 콜, 풋] → 위(+)·아래(−) 막대. mode 'gex' 는 콜−풋 순액 한 막대 */
 function optBars(rows, spot, mode, zoom, wide) {
   if (!rows.length || !spot) return { html: '<p class="muted small">표시할 행사가 자료가 없습니다.</p>' };
@@ -37,21 +48,21 @@ function optBars(rows, spot, mode, zoom, wide) {
     list = [...bins.values()].sort((a, b) => a[0] - b[0]);
   }
   if (!list.length) return { html: '<p class="muted small">현재가 근처에 자료가 없습니다. ‘넓게’를 눌러 보세요.</p>' };
-  const gex = mode === 'gex', val = r => gex ? [r[1] - r[2]] : [r[1], -r[2]];
+  const gex = mode === 'gex', usd = gex || mode === 'dex', val = r => gex ? [r[1] - r[2]] : [r[1], -r[2]];
   // 벽은 확대 범위·묶음과 상관없이 같아야 하므로 현재가 ±40%(VIX 는 60~200%)의 원래 행사가에서 고른다
   const full = rows.filter(r => r[0] >= spot * .6 && r[0] <= spot * (wide ? 2 : 1.4));
   const pick = (f, cond) => full.filter(r => cond(r) && f(r) > 0).sort((a, b) => f(b) - f(a))[0];
   // 콜 벽·풋 벽: 감마는 순액이 가장 큰/작은 행사가, 나머지는 현재가 위의 최대 콜 · 아래의 최대 풋
-  const cw = gex ? pick(r => r[1] - r[2], () => true) : pick(r => r[1], r => r[0] >= spot), pw = gex ? pick(r => r[2] - r[1], () => true) : pick(r => r[2], r => r[0] <= spot);
+  const side = mode === 'oi', cw = gex ? pick(r => r[1] - r[2], () => true) : pick(r => r[1], r => !side || r[0] >= spot), pw = gex ? pick(r => r[2] - r[1], () => true) : pick(r => r[2], r => !side || r[0] <= spot);
   const all = list.flatMap(val), top = Math.max(0, ...all), bot = Math.min(0, ...all), span = (top - bot) || 1, yHi = top + span * .08, yLo = Math.min(bot, -span * .22) - span * .04;   // 아래쪽이 작아도 이름표가 막대를 가리지 않게 자리를 둔다
   const W = 340, H = 250, pl = 44, pr = 6, pt = 20, pb = 20, x0 = list[0][0], x1 = list.at(-1)[0], gap = list.length > 1 ? Math.min(...list.slice(1).map((r, i) => r[0] - list[i][0])) : spot * .01;
   const a = Math.min(x0, spot) - gap, z = Math.max(x1, spot) + gap, X = k => pl + (k - a) / (z - a) * (W - pl - pr), Y = v => pt + (yHi - v) / (yHi - yLo) * (H - pt - pb), bw = Math.max(1.4, Math.min(11, (X(a + gap) - pl) * .72));
-  const fm = v => gex ? money1(v) : qty(v), bar = (k, v) => v ? `<rect x="${(X(k) - bw / 2).toFixed(1)}" y="${Math.min(Y(v), Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.8, Math.abs(Y(v) - Y(0))).toFixed(1)}" class="${v > 0 ? 'gx-u' : 'gx-d'}"/>` : '';
+  const fm = v => usd ? money1(v) : qty(v), bar = (k, v) => v ? `<rect x="${(X(k) - bw / 2).toFixed(1)}" y="${Math.min(Y(v), Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.8, Math.abs(Y(v) - Y(0))).toFixed(1)}" class="${v > 0 ? 'gx-u' : 'gx-d'}"/>` : '';
   const hit = (r, i) => { const l = i ? (X(list[i - 1][0]) + X(r[0])) / 2 : pl, rt = i < list.length - 1 ? (X(list[i + 1][0]) + X(r[0])) / 2 : W - pr, info = `행사가 ${nf(r[0])} · 콜 ${fm(r[1])} · 풋 ${fm(r[2])}` + (gex ? ` · 순 ${money1(r[1] - r[2])}` : ''); return `<rect x="${l.toFixed(1)}" y="${pt}" width="${Math.max(.5, rt - l).toFixed(1)}" height="${H - pt - pb}" class="gx-h" data-info="${esc(info)}"/>`; };
   const mark = (k, cls, text, y, side) => { const x = X(k), right = side > 0 ? x < W - 70 : x < 100; return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${pt - 4}" y2="${H - pb}" class="gx-l ${cls}"/><text x="${(x + (right ? 3 : -3)).toFixed(1)}" y="${y}" text-anchor="${right ? 'start' : 'end'}" class="gx-t ${cls}">${text}</text>`; };
   const shown = k => k >= a && k <= z, ticks = [0, .25, .5, .75, 1].map(f => a + (z - a) * f), near = cw && pw && Math.abs(X(cw[0]) - X(pw[0])) < 80;
-  const wallName = mode === 'vol' ? ['콜 최다', '풋 최다'] : ['콜 벽', '풋 벽'];
-  const svg = `<svg class="gxsvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="행사가별 ${OPT_TABS.find(t => t[0] === mode)[1]} 막대 그래프">${[top, top / 2, bot / 2, bot].filter((v, i, s) => Math.abs(v) > span * .06 && s.indexOf(v) === i).map(v => `<line x1="${pl}" x2="${W - pr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="gx-g"/><text x="${pl - 4}" y="${(Y(v) + 3.5).toFixed(1)}" text-anchor="end" class="gx-a">${gex ? money1(v) : qty(Math.abs(v))}</text>`).join('')}<line x1="${pl}" x2="${W - pr}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="gx-z"/><text x="${pl - 4}" y="${(Y(0) + 3.5).toFixed(1)}" text-anchor="end" class="gx-a">0</text>${list.map(r => val(r).map(v => bar(r[0], v)).join('')).join('')}${ticks.map((k, i) => `<text x="${X(k).toFixed(1)}" y="${H - 5}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}" class="gx-a">${nf(Math.round(k))}</text>`).join('')}${mark(spot, 'now', '현재가 ' + nf(spot), 11, 1)}${cw && shown(cw[0]) ? mark(cw[0], 'call', wallName[0] + ' ' + nf(cw[0]), H - pb - 5, 1) : ''}${pw && shown(pw[0]) ? mark(pw[0], 'put', wallName[1] + ' ' + nf(pw[0]), H - pb - (near ? 17 : 5), -1) : ''}${list.map(hit).join('')}</svg>`;
+  const wallName = mode === 'vol' ? ['콜 최다', '풋 최다'] : mode === 'dex' ? ['콜 델타 최대', '풋 델타 최대'] : ['콜 벽', '풋 벽'];
+  const svg = `<svg class="gxsvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="행사가별 ${OPT_TABS.find(t => t[0] === mode)[1]} 막대 그래프">${[top, top / 2, bot / 2, bot].filter((v, i, s) => Math.abs(v) > span * .06 && s.indexOf(v) === i).map(v => `<line x1="${pl}" x2="${W - pr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="gx-g"/><text x="${pl - 4}" y="${(Y(v) + 3.5).toFixed(1)}" text-anchor="end" class="gx-a">${usd ? money1(Math.abs(v) * (gex && v < 0 ? -1 : 1)) : qty(Math.abs(v))}</text>`).join('')}<line x1="${pl}" x2="${W - pr}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="gx-z"/><text x="${pl - 4}" y="${(Y(0) + 3.5).toFixed(1)}" text-anchor="end" class="gx-a">0</text>${list.map(r => val(r).map(v => bar(r[0], v)).join('')).join('')}${ticks.map((k, i) => `<text x="${X(k).toFixed(1)}" y="${H - 5}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}" class="gx-a">${nf(Math.round(k))}</text>`).join('')}${mark(spot, 'now', '현재가 ' + nf(spot), 11, 1)}${cw && shown(cw[0]) ? mark(cw[0], 'call', wallName[0] + ' ' + nf(cw[0]), H - pb - 5, 1) : ''}${pw && shown(pw[0]) ? mark(pw[0], 'put', wallName[1] + ' ' + nf(pw[0]), H - pb - (near ? 17 : 5), -1) : ''}${list.map(hit).join('')}</svg>`;
   const legend = gex ? '<span><i class="gx-u"></i>콜 우세(+)</span><span><i class="gx-d"></i>풋 우세(−)</span>' : '<span><i class="gx-u"></i>콜 (위)</span><span><i class="gx-d"></i>풋 (아래)</span>';
   const outside = w => w && !shown(w[0]);
   return { outside, html: `<div class="gx">${svg}<div class="gx-leg small">${legend}${step ? `<span class="muted">${nf(step)} 단위로 묶음</span>` : ''}</div><div class="gx-info small muted" aria-live="polite">막대를 누르면 행사가별 값이 표시됩니다</div></div>`, cw, pw, fm, wallName };
@@ -60,23 +71,26 @@ function optBlock(key, o, opts) {
   opts = opts || {}; const exps = o.expiries || [], today = new Date().toISOString().slice(0, 10), live = exps.filter(e => e.d >= today), flow = opts.flow;
   let sel = POS_SEL[key]; if (!sel || (sel !== 'all' && !live.some(e => e.d === sel))) sel = (live.find(e => e.monthly && daysLeft(e.d) >= 7) || live[0] || {}).d || 'all';
   const mode = OPT_TAB[key] || 'oi', zk = OPT_ZOOM[key] || 'm', zoom = OPT_ZOOMS.find(z => z[0] === zk)[2];
-  const e = sel === 'all' ? null : live.find(x => x.d === sel), oiRows = e ? e.strikes : o.all.strikes, c = e ? e.c : o.all.c, p = e ? e.p : o.all.p, spot = opts.spot || o.spot;
+  const e = sel === 'all' ? null : live.find(x => x.d === sel), oiRows = e ? e.strikes : o.all.strikes, c = e ? e.c : o.all.c, p = e ? e.p : o.all.p, proxy = mode !== 'oi' && flow && flow.proxy, spot = proxy ? flow.spot : (opts.spot || o.spot);
   const fr = flow ? (sel === 'all' ? flow.all : ((flow.expiries || []).find(x => x.d === sel) || {}).rows) : null;
-  const rows = mode === 'oi' ? oiRows : !fr ? null : fr.map(r => mode === 'vol' ? [r[0], r[1], r[2]] : [r[0], r[3], r[4]]);
+  const at = { vol: [1, 2], gex: [3, 4], dex: [5, 6] }[mode], rows = mode === 'oi' ? oiRows : !fr || (fr[0] && fr[0].length <= at[1]) ? null : fr.map(r => [r[0], r[at[0]], r[at[1]]]);
   const chip = (attr, v, on, text) => `<button class="chip" ${attr}="${esc(key)}|${esc(v)}" aria-pressed="${on}">${text}</button>`;
   let h = `<div class="chips gx-tabs">${OPT_TABS.map(([k, n]) => chip('data-ptab', k, mode === k, n)).join('')}</div>`;
   h += `<div class="chips" style="margin-bottom:6px">${live.map(x => chip('data-pexp', x.d, sel === x.d, `${esc(String(x.d).slice(5).replace('-', '/'))}${x.monthly ? '·월' : ''} <span class="small muted">${daysLeft(x.d)}일</span>`)).join('')}${chip('data-pexp', 'all', sel === 'all', '전체 만기')}</div>`;
-  const g = rows ? optBars(rows, spot, mode, zoom, opts.wide) : { html: `<p class="muted small">${flow ? '이 만기의 자료가 없습니다. 다른 만기를 눌러 보세요.' : '이 지수는 감마·거래량 자료가 없습니다. 미결제약정만 표시합니다.'}</p>` };
+  const g = rows ? optBars(rows, spot, mode, zoom, opts.wide) : { html: `<p class="muted small">${flow ? '이 만기의 자료가 없습니다. 다른 만기를 눌러 보세요.' : '이 지수는 감마·델타·거래량 자료가 없습니다. 미결제약정만 표시합니다.'}</p>` };
+  if (proxy && rows) h += `<p class="small muted" style="margin:0 0 4px">이 보기는 <b>${esc(proxy)} ETF 기준</b>입니다(행사가도 ${esc(proxy)} 가격).</p>`;
   h += g.html;
   if (!opts.wide && rows) h += `<div class="chips" style="margin-top:6px">${OPT_ZOOMS.map(([k, n, v]) => chip('data-pzoom', k, zk === k, `${n} <span class="small muted">±${v * 100}%</span>`)).join('')}</div>`;
   const dist = k => spot ? F.pct(k / spot - 1) : '–', wall = (w, i) => w ? `${nf(w[0])} <span class="muted small">(${dist(w[0])}, ${g.fm(mode === 'gex' ? w[1] - w[2] : w[i])}${g.outside(w) ? ', 그래프 밖' : ''})</span>` : '–';
   h += `<dl class="kv" style="margin:10px 0"><dt>선택 만기</dt><dd>${e ? esc(e.d) + ' (' + daysLeft(e.d) + '일 남음)' : '전체 합산'}</dd>${g.wallName ? `<dt>${g.wallName[0]}</dt><dd>${wall(g.cw, 1)}</dd><dt>${g.wallName[1]}</dt><dd>${wall(g.pw, 2)}</dd>` : ''}${e && e.pain != null ? `<dt>맥스페인(만기 참고가)</dt><dd>${nf(e.pain)} <span class="muted small">(${dist(e.pain)})</span></dd>` : ''}<dt>풋/콜 (미결제약정)</dt><dd>${c ? (p / c).toFixed(2) : '–'} <span class="muted small">(콜 ${qty(c)} · 풋 ${qty(p)})</span></dd></dl>`;
+  h += wallHistory(mode, e ? daysLeft(e.d) : null);
   h += `<details><summary class="small b" style="cursor:pointer">만기별 계약 수 보기</summary><div class="tw"><table><thead><tr><th>만기</th><th class="n">남은 일</th><th class="n">콜</th><th class="n">풋</th><th class="n">풋/콜</th></tr></thead><tbody>${(o.byExpiry || []).filter(r => r[0] >= today).slice(0, 14).map(r => `<tr><td>${esc(r[0])}</td><td class="n">${daysLeft(r[0])}</td><td class="n">${qty(r[1])}</td><td class="n">${qty(r[2])}</td><td class="n">${r[1] ? (r[2] / r[1]).toFixed(2) : '–'}</td></tr>`).join('')}</tbody></table></div></details>`;
   const note = mode === 'gex'
     ? `<b>추정치입니다.</b> 막대는 주가가 1% 움직일 때 옵션 상대방이 사고팔아야 할 금액의 크기를 계산한 값입니다. 콜을 +, 풋을 −로 놓은 것은 ‘딜러가 콜은 사고 풋은 판 상태’라는 <b>가정</b>이며, 실제 딜러 포지션은 공개되지 않아 부호가 반대일 수 있습니다. 계산: 미결제약정(OCC) × 감마(Nasdaq 호가로 계산, ${esc(flow ? flow.asof : '')} 기준${flow && flow.cover < .95 ? ', 일부 행사가 제외' : ''}).`
+    : mode === 'dex' ? `행사가별 델타 금액(델타 × 미결제약정 × 100 × 주가)입니다. 콜(위)은 계약을 산 쪽이 오르면 이익, 풋(아래)은 내리면 이익인 크기이며, 누가 사고 팔았는지는 알 수 없습니다. 계산: ${esc(flow ? flow.asof : '')} Nasdaq 호가 + OCC 미결제약정.`
     : mode === 'vol' ? `${esc(flow ? flow.asof : '')} 하루 동안의 거래량입니다(Nasdaq). 산 것인지 판 것인지, 새로 연 것인지 닫은 것인지는 알 수 없습니다.`
       : `<b>롱/숏으로 단정할 수 없습니다.</b> 계약에는 항상 산 사람과 판 사람이 함께 있습니다(풋은 보험·매도 전략에도 쓰입니다). 자료: 옵션청산회사(OCC), 수집일 ${esc(o.asof)}${o.approxSpot ? ' · 지수 현재가는 ETF로 추정한 근사값' : ''}.`;
-  return h + `<p class="small muted" style="margin:8px 0 0">${note} ‘벽’에서 주가가 막히거나 지지된다는 해석은 과거 옵션 자료가 없어 <b>검증하지 못했습니다</b>. 점수에는 반영하지 않습니다.</p>`;
+  return h + `<p class="small muted" style="margin:8px 0 0">${note} 점수에는 반영하지 않습니다.</p>`;
 }
 // 막대 위를 누르거나 끌면 값 표시
 for (const ev of ['pointerdown', 'pointermove']) document.addEventListener(ev, e => {

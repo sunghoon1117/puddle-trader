@@ -17,7 +17,7 @@ async function bars(sym) {
   return b;
 }
 
-const HZ = [20, 60], KINDS = ['downBreak', 'upBreak', 'supHold', 'resHold'], GAP = 10;
+const HZ = [20, 60], KINDS = ['downBreak', 'upBreak', 'supHold', 'resHold', 'dbot', 'dtop', 'ihs', 'hs'], GAP = 10;
 function scan(b) {
   const n = b.c.length, ev = Object.fromEntries(KINDS.map(k => [k, []])), base = Object.fromEntries(HZ.map(h => [h, { n: 0, w: 0, s: 0 }])), last = {};
   const fwd = (t, h) => t + 1 + h < n ? b.c[t + 1 + h] / b.c[t + 1] - 1 : null;
