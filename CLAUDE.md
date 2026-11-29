@@ -7,9 +7,10 @@
 | 경로 | 역할 |
 |---|---|
 | `engine.js` | **공용 엔진**: 지표·신호·3관점 점수·차수·이벤트연구·시뮬레이션·자동 보정. 브라우저와 Web Worker 양쪽에서 실행. 라이브 추천과 백테스트가 같은 코드를 쓴다 |
-| `detail.js` | 카드 재배치·접기 도우미(`reorderCards`, `collapseCard`), 지표 클릭 상세 시트(`data-dt` 키: px/mac/fear/cnn/val/ind/dom), 종목 탭의 3관점 비교·투자지표(PER 등) 카드, 종목 검색 추가. `app.js` 보다 먼저 로드 |
+| `detail.js` | 카드 재배치 도우미(`reorderCards`), 지표 클릭 상세 시트(`data-dt` 키: px/mac/wk/dd/per/va/val/sv/kr/cot/fear/cnn 등), 종목 탭의 신호 근거·고점 대비 하락·투자지표 카드, 종목 검색 추가. `app.js` 보다 먼저 로드 |
 | `weekend.js` | 장외·주말 시장 카드(나스닥100·종합 지수 직전 종가). 선물·코인은 표시하지 않음. IG 'Weekend US Tech 100' 은 CFD 라 무료 시세가 없어 외부 링크로만 연결, 점수 미반영 |
-| `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 미결제약정(OCC), 선물 롱·숏(CFTC 주간), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋; SPX 는 SPY 대용, VIX 없음)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 하루 1회, 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
+| `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 거래량·감마 추정은 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정), 옵션 미결제약정(OCC), 선물 롱·숏(CFTC 주간), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋; SPX 는 SPY 대용, VIX 없음)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 하루 1회, 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
+| `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭)과 그 과거 확인. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
 | `bt-worker.js` | 백그라운드 검증·자동 보정(기준선 비교, 표본 외, 중립 ETF) |
 | `app.js`, `styles.css`, `index.html`, `sw.js`, `manifest.webmanifest`, `guide.html` | 모바일 우선 UI(오늘·종목·시장·거물·내 계좌, 헤더의 ⚙설정), 서비스 워커, 사용 설명서 |
 | `worker/proxy.js`, `worker/wrangler.toml` | Cloudflare Worker: `/api/batch`(실시간 시세), `/api/chart`, `/api/search`(종목 검색), `/api/fund`(재무 원자료). 비밀 키 없음. 앱 주소·localhost Origin 만 응답 + 접속 IP 당 1분 200회 제한(`ratelimits`) |
@@ -24,7 +25,7 @@
 ## 자주 쓰는 명령
 ```bash
 python server.py 8777                      # 로컬 개발 서버(+백그라운드 시세 갱신) → http://localhost:8777
-node --check app.js && node --check engine.js && node --check detail.js && node --check weekend.js && node --check positions.js && node --check bt-worker.js && node --check worker/proxy.js   # 문법 검사(수정 후 필수)
+node --check app.js && node --check ta.js && node --check engine.js && node --check detail.js && node --check weekend.js && node --check positions.js && node --check bt-worker.js && node --check worker/proxy.js   # 문법 검사(수정 후 필수)
 python tools/privacy_check.py              # 개인정보·비밀 점검(배포 전 필수)
 python tools/update_data.py --full         # 시세 전체 재수집
 cd worker && npx wrangler deploy           # 워커 배포

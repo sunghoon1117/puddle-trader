@@ -57,7 +57,7 @@ let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { 
 
 /* ───────── 전역 데이터 ───────── */
 let PX = {}, MAN = null, FUND = {}, RES = null, MK = null; const FEAT = {}, LIVE = {};
-let view = 'today', curSym = null, range = '1Y', busy = false, btBusy = false, btProg = 0, btMsg = '';
+let view = 'today', curSym = null, range = '6M', busy = false, btBusy = false, btProg = 0, btMsg = '';
 const safe = s => s.replace('^', '_');
 const watchSyms = () => [...new Set([...S.watch.map(w => w.sym), ...S.holdings.map(h => h.sym)])];
 const needSyms = () => [...new Set([...E.MARKET_SYMS, ...E.MACRO_SYMS, ...watchSyms()])];
@@ -363,12 +363,14 @@ function vStock() {
   const levNote = w.lev > 1 ? `<div class="note small" style="margin-top:10px"><b>${w.lev}배 레버리지 상품</b>: 하루 단위로 지수의 ${w.lev}배를 따라가도록 설계되어 있어, 변동성이 큰 장세에서는 장기 보유 시 지수보다 크게 못 따라갈 수 있고 하락장에서는 원금 대부분을 잃을 수 있습니다. 단기 참고용입니다.</div>` : '';
   const krNote = isKR(w.sym) ? `<div class="note small" style="margin-top:10px">한국 종목은 <b>미국 시장 지표(VIX·공포지수·섹터)</b>로 계산한 점수이며, 한국 시장 기준의 과거 검증은 아직 없습니다. 시세는 원화(₩)이고 장중에는 약 10초~5분 간격으로 갱신됩니다.</div>` : '';
   const ev = E.events(Fx, lv.sc[L], L, prm.thr[L], {}), sm = ev.length ? E.summarize(ev, { [w.sym]: Fx }) : null;
+  const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; loadTaCheck();
   h += `<div class="card"><div class="row"><div><h2 style="margin:0">${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><span class="sp"></span><div class="right"><div style="font-size:1.55rem;font-weight:800">${fmtPx(w.sym, lv.price)}</div><div class="small ${cls(Fx.B.dd[i])}">52주 고점 대비 ${F.pct(Fx.B.dd[i])}</div><div class="small muted">전고점(역대) 대비 ${F.pct(lv.price / maxOf(Fx.c) - 1)}</div></div></div>
   <div class="rec ${p.kind}"><div class="t">${esc(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div>${krNote}${levNote}</div>
   ${signalCard(w.sym)}
   ${ddCard(w.sym)}
   ${posCard(w.sym)}
-  <div class="card full"><h2>가격 · 200일선 · 과거 신호(●)<div class="chips">${['6M', '1Y', '3Y', '전체'].map(r => `<button class="chip" style="padding:3px 10px" data-rng="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div></h2><canvas id="cv" role="img" aria-label="${esc(w.sym)} 가격 차트"></canvas><div class="small muted" id="cvInfo">차트를 누르면 값이 표시됩니다 · ●는 과거 매수 신호일(1·2·3차)</div></div>`;
+  ${chartCard(w.sym, bars, ta)}
+  ${taCard(w.sym, bars, ta)}`;
   if (sm) h += `<div class="card"><h2>이 종목의 과거 신호 성과</h2><dl class="kv"><dt>신호 횟수</dt><dd>${sm.n}회 (${esc(Fx.d[E.START])} ~)</dd><dt>60일 후 상승 확률</dt><dd>${F.p0(sm.h[60].win)} <span class="muted small">(아무 날 ${F.p0(sm.h[60].baseWin)})</span></dd><dt>60일 평균 수익</dt><dd>${F.pct(sm.h[60].mean)} <span class="muted small">(아무 날 ${F.pct(sm.h[60].baseMean)})</span></dd><dt>120일 후 상승 확률</dt><dd>${F.p0(sm.h[120].win)}</dd><dt>신호 후 60일 내 최대 낙폭(중앙값)</dt><dd class="neg">${F.pct(sm.mae)}</dd></dl><p class="small muted">상승 종목 위주의 과거 구간이라 실제보다 좋게 나올 수 있습니다. 전체 검증은 설정의 ‘신호 검증 요약’.</p></div>`;
   h += `
   ${valCard(w.sym)}
@@ -377,24 +379,104 @@ function vStock() {
   <details class="card">
   <summary class="b sumh">종목 설정</summary><div class="form"><label class="f">레버리지 배율<select id="sLev">${[1, 2, 3].map(x => `<option ${x === w.lev ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">시장 베타<input id="sBeta" inputmode="decimal" value="${w.beta ?? 1}"></label><label class="f">유형<select id="sType"><option value="etf" ${w.type === 'etf' ? 'selected' : ''}>ETF</option><option value="stock" ${w.type === 'stock' ? 'selected' : ''}>개별주</option></select></label></div><div class="row" style="margin-top:10px"><button class="btn sm" id="sSave">저장</button><span class="sp"></span><button class="btn sm danger" id="delSym">삭제</button></div></details>`;
   el.innerHTML = h;
-  reorderCards(el, ['신호 근거', '가격 · 200일선', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '이 종목의 과거', '가격 알림', '거물·내부자', '종목 설정']);
-  drawChart(Fx, ev);
+  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '이 종목의 과거', '가격 알림', '거물·내부자', '종목 설정']);
+  drawChart(w.sym, bars, ta, ev.map(e => ({ d: Fx.d[e.i + 1], k: e.k })));
 }
-function drawChart(Fx, ev) {
-  const cv = $('#cv'); if (!cv) return; const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
-  const c = Fx.c, d = Fx.d, n = c.length, take = Math.min(n, { '6M': 126, '1Y': 252, '3Y': 756, '전체': n }[range]), s0 = n - take, m200 = E.sma(c, 200), cs = getComputedStyle(document.documentElement), col = v => cs.getPropertyValue(v).trim();
-  const vals = []; for (let i = s0; i < n; i++) { vals.push(c[i]); if (m200[i]) vals.push(m200[i]); } const hi52 = maxOf(c.slice(-252));
-  const lo = Math.log(minOf(vals) * .97), hi = Math.log(Math.max(...vals, hi52) * 1.03), pl = 6, pr = 48, pt = 8, pb = 18;
-  const X = i => pl + (i - s0) / (take - 1) * (W - pl - pr), Y = v => pt + (1 - (Math.log(v) - lo) / (hi - lo)) * (H - pt - pb);
-  g.font = '11px system-ui'; g.fillStyle = col('--mut'); g.lineWidth = 1; g.strokeStyle = col('--line');
-  for (let k = 0; k <= 4; k++) { const v = Math.exp(lo + (hi - lo) * k / 4), y = Y(v); g.beginPath(); g.moveTo(pl, y); g.lineTo(W - pr, y); g.stroke(); g.fillText(v >= 100 ? v.toFixed(0) : v.toFixed(1), W - pr + 4, y + 4); }
-  const line = (a, color, wd, dash) => { g.beginPath(); let st = false; g.setLineDash(dash || []); g.strokeStyle = color; g.lineWidth = wd; for (let i = s0; i < n; i++) { if (a[i] == null) continue; const x = X(i), y = Y(a[i]); st ? g.lineTo(x, y) : (g.moveTo(x, y), st = true); } g.stroke(); g.setLineDash([]); };
-  line(m200, '#f59e0b', 1.6); line(c, col('--ink'), 1.6);
-  g.strokeStyle = col('--bad'); g.setLineDash([2, 4]); g.beginPath(); g.moveTo(pl, Y(hi52)); g.lineTo(W - pr, Y(hi52)); g.stroke(); g.setLineDash([]);
-  const L = S.settings.lens, colk = { 1: '#60a5fa', 2: '#34d399', 3: '#f59e0b' }; ev.forEach(e => { if (e.i + 1 >= s0 && e.i + 1 < n) { g.fillStyle = colk[e.k]; g.beginPath(); g.arc(X(e.i + 1), Y(c[e.i + 1]), 4 + e.k, 0, 7); g.fill(); } });
-  g.fillStyle = col('--mut'); g.fillText(d[s0], pl, H - 4); g.textAlign = 'right'; g.fillText(d[n - 1], W - pr, H - 4); g.textAlign = 'left';
-  if (hover != null && hover >= s0 && hover < n) { const x = X(hover); g.strokeStyle = col('--mut'); g.beginPath(); g.moveTo(x, pt); g.lineTo(x, H - pb); g.stroke(); }
-  const mv = e => { const r = cv.getBoundingClientRect(), x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left; hover = clamp(Math.round(s0 + (x - pl) / (W - pl - pr) * (take - 1)), s0, n - 1); const e2 = ev.find(z => z.i + 1 === hover); $('#cvInfo').textContent = `${d[hover]} · ${fmtPx(curSym, c[hover])}` + (m200[hover] ? ` · 200일 ${fmtPx(curSym, m200[hover])}` : '') + (e2 ? ` · ${e2.k}차 신호일` : ''); drawChart(Fx, ev); };
+/* ───────── 캔들 차트 · 기술적 분석(선 긋기 규칙은 ta.js) ───────── */
+const OHLC = {}, OHLC_AT = {}; let TACHECK = null, taAt = 0;
+const LAY = { ma: true, tl: true, sr: true, gap: false, sig: true }, LAY_NAMES = [['ma', '이동평균'], ['tl', '추세선'], ['sr', '지지·저항'], ['gap', '갭'], ['sig', '과거 신호']];
+const MA_COL = { 20: '#d97706', 50: '#db2777', 200: '#0891b2' }, UPLINE = '#7c3aed', SRLINE = '#ea580c';
+function parseBars(j) {
+  const r = j.chart.result[0], q = r.indicators.quote[0], b = { d: [], o: [], h: [], l: [], c: [], v: [] };
+  (r.timestamp || []).forEach((t, i) => { const x = [q.open[i], q.high[i], q.low[i], q.close[i]]; if (x.every(n => typeof n === 'number' && isFinite(n) && n > 0)) { b.d.push(new Date(t * 1000).toISOString().slice(0, 10)); ['o', 'h', 'l', 'c'].forEach((k, n) => b[k].push(+x[n].toFixed(4))); b.v.push(+q.volume[i] || 0); } });
+  if (b.c.length < 60) throw new Error('데이터 부족'); return b;
+}
+async function loadOHLC(sym, force) {
+  const now = Date.now(); if (OHLC_AT[sym] && now - OHLC_AT[sym] < (force ? 60e3 : 15 * 60e3)) return; OHLC_AT[sym] = now;
+  const e = encodeURIComponent(sym), routes = []; if (proxyBase()) routes.push(proxyBase() + `/api/chart?s=${e}&range=5y`); if (localApi()) routes.push(`/api/chart?s=${e}&range=5y`);
+  let got = null; for (const u of routes) { try { got = parseBars(await jget(u, 15000)); break; } catch (x) { } }
+  if (got) { OHLC[sym] = got; IDB.set('ohlc:' + sym, got); }
+  else { if (!OHLC[sym]) { try { const v = await IDB.get('ohlc:' + sym); if (v) OHLC[sym] = v; } catch (x) { } } OHLC_AT[sym] = now - (routes.length ? 14 : 15) * 60e3; }   // 실패하면 1분 뒤(주소를 아직 못 읽었으면 바로) 다시
+  if (view === 'stock' && curSym === sym && (got || OHLC[sym])) softRender();
+}
+// 캔들 자료 + 최신 시세의 마지막 값 반영. 캔들이 없으면 종가선(line)만
+function chartBars(sym) {
+  const p = PX[sym]; let b = OHLC[sym]; loadOHLC(sym, !!(b && p && p.d.at(-1) > b.d.at(-1)));
+  if (!b) return p ? { d: p.d, o: p.c, h: p.c, l: p.c, c: p.c, v: [], line: true } : null;
+  const n = b.c.length - 1, c = p && p.d.at(-1) === b.d[n] ? p.c.at(-1) : null;
+  if (c != null && c !== b.c[n]) { b = { d: b.d, o: b.o, h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v }; b.c[n] = c; b.h[n] = Math.max(b.h[n], c); b.l[n] = Math.min(b.l[n], c); }
+  return b;
+}
+async function loadTaCheck() { if (TACHECK || Date.now() - taAt < 6e4) return; taAt = Date.now(); try { TACHECK = await jget('data/ta_check.json', 8000); IDB.set('tacheck', TACHECK); } catch (e) { try { TACHECK = (await IDB.get('tacheck')) || null; } catch (x) { } } if (TACHECK && view === 'stock') softRender(); }
+function chartCard(sym, b, A) {
+  const chip = (attr, v, on, t) => `<button class="chip" ${attr}="${v}" aria-pressed="${on}">${t}</button>`;
+  return `<div class="card full"><h2>차트 · 기술적 분석 <span class="muted small">선은 최근 1년 기준 · 참고</span></h2>
+  <div class="chips">${['3M', '6M', '1Y', '2Y'].map(r => chip('data-rng', r, r === range, r)).join('')}</div><div class="chips">${LAY_NAMES.map(([k, n]) => chip('data-lay', k, LAY[k], n)).join('')}</div>
+  <canvas id="cv" class="candle" role="img" aria-label="${esc(sym)} 캔들 차트와 추세선"></canvas><div class="small muted" id="cvInfo">차트를 누르면 그날의 시가·고가·저가·종가가 표시됩니다</div>
+  ${b && b.line ? '<p class="small muted" style="margin:6px 0 0">캔들 자료를 받는 중이거나 받지 못해 종가선만 표시합니다. 선 분석은 캔들 자료가 있어야 합니다.</p>' : A ? `<div class="ta-leg small muted">${[20, 50, 200].map(n => `<span><i style="border-color:${MA_COL[n]}"></i>${n}일선</span>`).join('')}<span><i style="border-color:var(--info)"></i>저항 추세선</span><span><i style="border-color:${UPLINE}"></i>지지 추세선</span><span><i style="border-color:${SRLINE};border-top-style:dashed"></i>지지·저항</span><span>▲ 과거 매수 신호</span></div>` : ''}</div>`;
+}
+// 과거 확인 결과 한 줄(data/ta_check.json): 같은 규칙의 사건 뒤 오른 비율을 '아무 날'과 비교
+function taHistory(kind, label) {
+  const T = TACHECK, k = T && T.ver === TA.VERSION && T.kinds[kind]; if (!k || !k.h20 || !k.h60) return '';
+  const p = v => (v * 100).toFixed(0) + '%', d = Math.max(Math.abs(k.h20.win - k.h20.baseWin), Math.abs(k.h60.win - k.h60.baseWin)) < .03 ? '차이가 거의 없었습니다' : (k.h60.win > k.h60.baseWin ? '아무 날보다 조금 높았습니다' : '아무 날보다 조금 낮았습니다');
+  return `<p class="small muted">과거 ${label} 뒤 오른 비율: 20일 ${p(k.h20.win)}(아무 날 ${p(k.h20.baseWin)}) · 60일 ${p(k.h60.win)}(${p(k.h60.baseWin)}), ${esc(k.n)}회 → ${d}</p>`;
+}
+function taCard(sym, b, A) {
+  if (!A) return '';
+  const day = i => esc(b.d[i].slice(2)), rel = v => F.pct(v / A.close - 1), row = (name, tag, body, hist) => `<div class="ta-row"><div class="row"><b>${name}</b>${tag}</div>${body}${hist || ''}</div>`, small = t => `<p class="small">${t}</p>`;
+  const m = A.ma, slope = A.ma200prev && m[200] ? (m[200] > A.ma200prev ? '상승' : '하락') : null;
+  const trend = !m[200] || !m[50] ? ['자료 부족', 'mut'] : A.close > m[200] && A.close > m[50] && slope === '상승' ? ['상승 추세', 'good'] : A.close < m[200] && A.close < m[50] ? ['하락 추세', 'bad'] : ['방향 혼재', 'warn'];
+  const line = (L, isDown) => {
+    const name = isDown ? '내려오는 저항선' : '올라가는 지지선';
+    if (!L) return row(name, pill('해당 없음', 'mut'), small(isDown ? '고점들을 잇는 유효한 하락선이 지금은 없습니다.' : '저점들을 잇는 유효한 상승선이 지금은 없습니다.'), taHistory(isDown ? 'downBreak' : 'upBreak', isDown ? '하락선 돌파' : '상승선 이탈'));
+    const tag = L.brk != null ? pill((isDown ? '돌파 ' : '이탈 ') + b.d[L.brk].slice(5), isDown ? 'good' : 'bad') : pill('유지 중', 'mut');
+    return row(name, tag, small(`${L.brk != null ? '돌파·이탈한 선의 지금 위치' : '지금 선의 위치'} <b>${fmtPx(sym, L.now)}</b> (현재가 대비 ${rel(L.now)}) · ${day(L.a)}와 ${day(L.z)} ${isDown ? '고점' : '저점'}을 연결 · 닿은 횟수 ${L.touches}`), taHistory(isDown ? 'downBreak' : 'upBreak', isDown ? '하락선 돌파' : '상승선 이탈'));
+  };
+  const levels = (list, isSup) => row(isSup ? '지지 가격대(아래)' : '저항 가격대(위)', pill(list.length ? list.length + '곳' : '해당 없음', 'mut'), list.length ? list.map(g => small(`<b>${fmtPx(sym, g.p)}</b> (${rel(g.p)}${Math.abs(g.p - A.close) <= A.levels.tol / 2 ? ', 현재가 부근' : ''}) · 스윙 고점·저점 ${g.n}번 · 마지막 ${day(g.last)}`)).join('') : small(isSup ? '두 번 이상 반응한 가격대가 아래에 없습니다.' : '두 번 이상 반응한 가격대가 위에 없습니다.'), taHistory(isSup ? 'supHold' : 'resHold', isSup ? '지지 가격대에 닿고 버틴 날' : '저항 가격대에 닿고 밀린 날'));
+  const rsi = A.rsi == null ? '–' : A.rsi.toFixed(0) + (A.rsi >= 70 ? ' (과열권)' : A.rsi <= 30 ? ' (침체권)' : ' (중간)');
+  let h = `<div class="card"><h2>차트 분석 요약 <span class="muted small">${esc(b.d.at(-1))} 기준</span></h2>`;
+  h += row('추세', pill(trend[0], trend[1]), small(`50일선 대비 ${m[50] ? rel2(A.close, m[50]) : '–'} · 200일선 대비 ${m[200] ? rel2(A.close, m[200]) : '–'}${slope ? ' · 200일선 ' + slope + ' 중' : ''}`));
+  h += line(A.down, true) + line(A.up, false) + levels(A.levels.sup, true) + levels(A.levels.res, false);
+  if (A.gaps.length) h += row('메워지지 않은 갭', pill(A.gaps.length + '개', 'mut'), A.gaps.map(g => small(`${g.up ? '상승' : '하락'} 갭 <b>${fmtPx(sym, g.lo)} ~ ${fmtPx(sym, g.hi)}</b> · ${day(g.i)}`)).join(''));
+  h += row('보조 지표', '', small(`RSI(14) ${rsi} · MACD ${A.macd.up ? '신호선 위' : '신호선 아래'}${A.macd.since != null ? (A.macd.since ? ' (' + A.macd.since + '거래일 전 교차)' : ' (마지막 거래일에 교차)') : ''}${A.volRatio != null ? ' · 마지막 거래량은 20일 평균의 ' + A.volRatio.toFixed(1) + '배' : ''}`));
+  const T = TACHECK;
+  return h + `<p class="small muted" style="margin:10px 0 0">선은 정해진 규칙(최근 1년의 스윙 고점·저점, 앞뒤 ${TA.K}일)으로 자동으로 긋습니다. 사람이 긋는 선과 다를 수 있고 정답은 하나가 아닙니다.${T && T.ver === TA.VERSION ? ` 과거 확인은 ${esc(T.symbols)}개 종목·ETF, ${esc(T.from.slice(0, 4))}~${esc(T.to.slice(0, 4))}년, 다음 날 종가 매수 기준이며 살아남은 종목 위주라 좋게 보일 수 있습니다.` : ''} <b>선만 보고 방향을 맞힐 근거는 확인되지 않았습니다.</b> 점수에 반영하지 않습니다.</p></div>`;
+}
+const rel2 = (x, base) => F.pct(x / base - 1);
+function drawChart(sym, b, A, ev) {
+  const cv = $('#cv'); if (!cv || !b) return; const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return; cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const n = b.c.length, take = Math.min(n, { '3M': 63, '6M': 126, '1Y': 252, '2Y': 504 }[range] || 126), s0 = n - take, extra = Math.max(3, Math.round(take * .06)), cs = getComputedStyle(document.documentElement), col = v => cs.getPropertyValue(v).trim();
+  const good = col('--good'), bad = col('--bad'), mut = col('--mut'), ink = col('--ink'), pl = 4, pr = isKR(sym) ? 56 : 48, pt = 8, pb = 18, vh = b.v.length ? 46 : 0, ph = H - pt - pb - vh;
+  const slot = (W - pl - pr) / (take + extra), X = i => pl + (i - s0 + .5) * slot, lows = b.l.slice(s0), highs = b.h.slice(s0), lo = Math.log(minOf(lows) * .97), hi = Math.log(maxOf(highs) * 1.03), Y = v => pt + (1 - (Math.log(v) - lo) / (hi - lo)) * ph;
+  const label = v => v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 100 ? v.toFixed(0) : v.toFixed(v >= 10 ? 1 : 2), taken = [], tag = (v, color) => { const y0 = clamp(Y(v), pt + 7, pt + ph - 7); let y = y0; for (let k = 0; k < 4 && taken.some(t => Math.abs(t - y) < 17); k++) { const t = taken.find(t => Math.abs(t - y) < 17); y = t + (y0 > t ? 17 : -17); } if (Math.abs(y - y0) > 34 || y < pt + 7 || y > pt + ph - 7 || taken.some(t => Math.abs(t - y) < 16)) return; taken.push(y); g.fillStyle = color; g.fillRect(W - pr + 1, y - 8, pr - 1, 16); g.fillStyle = col('--card'); g.fillText(label(v), W - pr + 4, y + 4); };
+  g.font = '11px system-ui'; g.lineWidth = 1; g.strokeStyle = col('--line'); g.fillStyle = mut;
+  for (let k = 0; k <= 4; k++) { const v = Math.exp(lo + (hi - lo) * k / 4), y = Y(v); g.beginPath(); g.moveTo(pl, y); g.lineTo(W - pr, y); g.stroke(); g.fillText(label(v), W - pr + 4, y + 4); }
+  const path = (from, to, f) => { g.beginPath(); let on = false; for (let i = from; i < to; i++) { const v = f(i); if (v == null) { on = false; continue; } on ? g.lineTo(X(i), Y(v)) : (g.moveTo(X(i), Y(v)), on = true); } g.stroke(); };
+  const seg = (x1, y1, x2, y2, dash) => { g.setLineDash(dash || []); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]); };
+  g.save(); g.beginPath(); g.rect(pl, pt, W - pl - pr, ph); g.clip();
+  if (A && LAY.gap) for (const q of A.gaps) { const x = X(Math.max(s0, q.i - 1)); g.globalAlpha = .16; g.fillStyle = q.up ? good : bad; g.fillRect(x, Y(q.hi), W - pr - x, Math.max(2, Y(q.lo) - Y(q.hi))); g.globalAlpha = 1; }
+  if (b.line) { g.strokeStyle = ink; g.lineWidth = 1.6; path(s0, n, i => b.c[i]); }
+  else { const bw = Math.max(1, Math.min(10, slot * .68)); for (let i = s0; i < n; i++) { const up = b.c[i] >= b.o[i], x = X(i); g.strokeStyle = g.fillStyle = up ? good : bad; g.lineWidth = 1; seg(x, Y(b.h[i]), x, Y(b.l[i])); if (slot >= 1.8) { const y = Y(Math.max(b.o[i], b.c[i])); g.fillRect(x - bw / 2, y, bw, Math.max(1, Y(Math.min(b.o[i], b.c[i])) - y)); } } }
+  if (LAY.ma) for (const p of b.line ? [200] : [20, 50, 200]) { const a = E.sma(b.c, p); g.strokeStyle = MA_COL[p]; g.lineWidth = 1.3; path(s0, n, i => a[i]); }
+  if (A && LAY.sr) { g.strokeStyle = SRLINE; g.lineWidth = 1.2; for (const q of A.levels.sup.concat(A.levels.res)) seg(X(Math.max(s0, q.first)), Y(q.p), W - pr, Y(q.p), [5, 4]); }
+  if (A && LAY.tl) for (const [L, color, px, word] of [[A.down, col('--info'), b.h, '돌파'], [A.up, UPLINE, b.l, '이탈']]) {
+    if (!L) continue; const from = Math.max(s0, L.a), stop = L.brk != null ? Math.max(from, L.brk) : n - 1; g.strokeStyle = color; g.lineWidth = 2;
+    seg(X(from), Y(L.at(from)), X(stop), Y(L.at(stop))); g.lineWidth = 1.4; seg(X(stop), Y(L.at(stop)), X(n - 1 + extra), Y(L.at(n - 1 + extra)), [4, 4]);
+    g.lineWidth = 1.6; for (const i of L.pts) if (i >= s0) { g.beginPath(); g.arc(X(i), Y(px[i]), 3.5, 0, 7); g.stroke(); }
+    if (L.brk != null && L.brk >= s0) { g.fillStyle = color; g.beginPath(); g.arc(X(L.brk), Y(b.c[L.brk]), 4.5, 0, 7); g.fill(); g.textAlign = 'right'; g.font = 'bold 11px system-ui'; g.fillText(word, X(L.brk) - 7, Y(b.c[L.brk]) - 6); g.textAlign = 'left'; g.font = '11px system-ui'; }
+  }
+  const at = new Map(b.d.map((d, i) => [d, i])), sig = new Map(); for (const e of ev) { const i = at.get(e.d); if (i != null && i >= s0) sig.set(i, e.k); }
+  if (LAY.sig) { const colk = { 1: '#60a5fa', 2: '#34d399', 3: '#f59e0b' }; for (const [i, k] of sig) { const x = X(i), y = Math.min(pt + ph - 9, Y(b.l[i]) + 5); g.fillStyle = colk[k]; g.strokeStyle = ink; g.lineWidth = .6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y + 8); g.lineTo(x + 5, y + 8); g.closePath(); g.fill(); g.stroke(); } }
+  g.restore();
+  if (vh) { const mx = maxOf(b.v.slice(s0)) || 1, bw = Math.max(1, slot * .68); g.globalAlpha = .5; for (let i = s0; i < n; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; g.fillStyle = mut; g.fillText('거래량', pl + 2, pt + ph + 12); }
+  tag(b.c[n - 1], b.c[n - 1] >= b.c[n - 2] ? good : bad);   // 현재가를 먼저 놓고, 지지·저항 가격표는 겹치지 않게 밀어 놓는다
+  if (A && LAY.sr) for (const q of A.levels.sup.concat(A.levels.res).sort((x, y) => Math.abs(x.p - b.c[n - 1]) - Math.abs(y.p - b.c[n - 1]))) if (Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, SRLINE);
+  g.fillStyle = mut; g.fillText(b.d[s0], pl, H - 4); g.textAlign = 'right'; g.fillText(b.d[n - 1], W - pr, H - 4); g.textAlign = 'center'; g.fillText(b.d[s0 + (take >> 1)].slice(5), X(s0 + (take >> 1)), H - 4); g.textAlign = 'left';
+  if (hover != null && hover >= s0 && hover < n) { g.strokeStyle = mut; g.lineWidth = 1; seg(X(hover), pt, X(hover), pt + ph + vh, [3, 3]); seg(pl, Y(b.c[hover]), W - pr, Y(b.c[hover]), [3, 3]); }
+  const mv = e => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left; hover = clamp(Math.round(s0 + (x - pl) / slot - .5), s0, n - 1); const i = hover, chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–';
+    $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + (sig.has(i) ? ` · ${sig.get(i)}차 신호일` : ''); drawChart(sym, b, A, ev);
+  };
   cv.onpointermove = mv; cv.onpointerdown = mv;
 }
 
@@ -656,11 +738,11 @@ document.addEventListener('click', async e => {
   if (t.dataset.padd) { const [s, nm] = t.dataset.padd.split('|'); return addWatch(s, null, nm); } if (t.dataset.psr) { const x = SR[+t.dataset.psr]; return x && addWatch(x.sym, x.type, x.name); }
   if (t.dataset.v) return go(t.dataset.v);
   if (t.dataset.go) return go('stock', t.dataset.go);
-  if (t.dataset.sym) { curSym = t.dataset.sym; return render(); } if (t.dataset.rng) { range = t.dataset.rng; return render(); }
+  if (t.dataset.sym) { curSym = t.dataset.sym; hover = null; return render(); } if (t.dataset.rng) { range = t.dataset.rng; hover = null; return render(); } if (t.dataset.lay) { LAY[t.dataset.lay] = !LAY[t.dataset.lay]; return render(); }
   if ('close' in t.dataset) return closeModal(); if (t.dataset.edith) return holdForm(t.dataset.edith);
   if (t.id === 'fresh' || t.id === 'btnSet') { go('set'); return; }
   if (t.dataset.delsym) return removeWatch(t.dataset.delsym);
-  if (t.dataset.pexp) { const [k, d] = t.dataset.pexp.split('|'); POS_SEL[k] = d; return render(); } if (t.dataset.pcot) { COT_SEL = t.dataset.pcot; return render(); } if (t.dataset.pidx) { IDX_SEL = t.dataset.pidx; return render(); }
+  if (t.dataset.pexp) { const [k, d] = t.dataset.pexp.split('|'); POS_SEL[k] = d; return render(); } if (t.dataset.ptab) { const [k, d] = t.dataset.ptab.split('|'); OPT_TAB[k] = d; return render(); } if (t.dataset.pzoom) { const [k, d] = t.dataset.pzoom.split('|'); OPT_ZOOM[k] = d; return render(); } if (t.dataset.pcot) { COT_SEL = t.dataset.pcot; return render(); } if (t.dataset.pidx) { IDX_SEL = t.dataset.pidx; return render(); }
   if (t.dataset.aldel) { S.alerts = (S.alerts || []).filter(a => String(a.id) !== t.dataset.aldel); save(); return render(); }
   if (t.id === 'alAdd') {
     const px = num($('#alPx').value); if (!(px > 0)) return alert('목표가를 입력하세요.'); (S.alerts ||= []).push({ id: Date.now(), sym: curSym, dir: $('#alDir').value, price: px, on: true }); save();

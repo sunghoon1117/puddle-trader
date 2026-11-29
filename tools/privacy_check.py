@@ -4,7 +4,7 @@
 import os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEPLOY = ["index.html", "guide.html", "styles.css", "app.js", "detail.js", "weekend.js", "positions.js", "engine.js", "bt-worker.js", "sw.js", "manifest.webmanifest", "icon.svg", "data", "worker", "README.md"]
+DEPLOY = ["index.html", "guide.html", "styles.css", "app.js", "detail.js", "weekend.js", "positions.js", "engine.js", "ta.js", "bt-worker.js", "sw.js", "manifest.webmanifest", "icon.svg", "data", "worker", "README.md"]
 BAD_FILES = re.compile(r"((^|[\\/])(config\.json|\.env(\.[^\\/]*)?|\.dev\.vars|tracker\.db|credentials[^\\/]*\.json|[^\\/]*service[-_]account[^\\/]*\.json)|\.(pem|key|p12|pfx|bak))$", re.I)
 # 로컬 경로 + 이 PC 의 사용자명(고정 문자열 대신 실행 시점에 읽어 저장소에 개인 식별 문자열이 남지 않게 함). 배포 서버의 계정 이름은 흔한 낱말이라 제외
 USER = "" if os.environ.get("GITHUB_ACTIONS") else (os.environ.get("USERNAME") or os.environ.get("USER") or "")

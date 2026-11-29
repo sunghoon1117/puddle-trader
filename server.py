@@ -15,7 +15,7 @@ CACHE = {}
 TTL = 120
 STATE = {"last": 0, "running": False, "msg": ""}
 # 화면 파일을 새로 만들면 여기·sw.js·배포 워크플로에 함께 추가한다
-APP_FILES = {"index.html", "guide.html", "styles.css", "app.js", "detail.js", "weekend.js", "positions.js", "engine.js", "bt-worker.js", "sw.js",
+APP_FILES = {"index.html", "guide.html", "styles.css", "app.js", "detail.js", "weekend.js", "positions.js", "engine.js", "ta.js", "bt-worker.js", "sw.js",
              "manifest.webmanifest", "version.json", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"}
 DATA_FILE = re.compile(r"data/(?:(?:px|pos|tracker)/)?[A-Za-z0-9_=-][A-Za-z0-9_.=-]*\.json")
 RANGES = {"1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "max"}

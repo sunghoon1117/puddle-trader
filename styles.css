@@ -243,15 +243,17 @@ th{font-size:.8rem}
 
 /* ───── 포지션·수급 ───── */
 .pc{height:10px;border-radius:99px;background:var(--bad);overflow:hidden;opacity:.9}.pc .pc-c{display:block;height:100%;background:var(--good)}
-.oc{display:grid;gap:3px;margin-top:4px}
-.oc-h,.oc-r{display:grid;grid-template-columns:minmax(0,1fr) 62px minmax(0,1fr);gap:6px;align-items:center}
-.oc-h{font-size:.8rem;color:var(--mut)}.oc-h span:first-child{text-align:right}.oc-h span:nth-child(2){text-align:center}
-.oc-r b{font-size:.82rem;text-align:center;font-variant-numeric:tabular-nums}
-.oc-r.now{background:var(--infobg);border-radius:8px}.oc-r.now b{color:var(--info)}
-.oc-p,.oc-c{display:flex;align-items:center;gap:4px;min-width:0;height:18px}.oc-p{justify-content:flex-end}
-.oc-p i,.oc-c i{display:block;height:12px;border-radius:3px;min-width:0}.oc-p i{background:var(--bad);opacity:.75}.oc-c i{background:var(--good);opacity:.75}
-.oc em{font-style:normal;font-size:.72rem;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
-.oc-p i,.oc-c i{flex:0 1 auto}.oc-p i{max-width:calc(100% - 44px)}.oc-c i{max-width:calc(100% - 44px)}
+.gx{margin-top:2px}.gxsvg{display:block;width:100%;height:auto;touch-action:pan-y;user-select:none}
+.gxsvg .gx-u{fill:var(--good)}.gxsvg .gx-d{fill:var(--bad)}.gx-g{stroke:var(--line);stroke-width:1;stroke-dasharray:2 3}.gx-z{stroke:var(--mut);stroke-width:1}.gx-a{font-size:10px;fill:var(--mut)}
+.gx-l{stroke-width:1.2;stroke-dasharray:4 3}.gx-l.now{stroke:var(--info)}.gx-l.call{stroke:var(--good)}.gx-l.put{stroke:var(--bad)}
+.gx-t{font-size:10.5px;font-weight:700;paint-order:stroke;stroke:var(--card);stroke-width:3px}.gx-t.now{fill:var(--info)}.gx-t.call{fill:var(--good)}.gx-t.put{fill:var(--bad)}
+.gx-h{fill:transparent;cursor:pointer}.gx-h.on{fill:var(--info);opacity:.14}
+.gx-leg{display:flex;gap:12px;flex-wrap:wrap;margin:4px 0 2px}.gx-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}.gx-leg i.gx-u{background:var(--good)}.gx-leg i.gx-d{background:var(--bad)}
+.gx-info{min-height:1.4em;font-variant-numeric:tabular-nums}.gx-tabs{margin-bottom:6px}.chip[aria-pressed=true] .muted{color:inherit;opacity:.85}
+/* 캔들 차트 · 기술적 분석 */
+#cv.candle{height:340px;touch-action:pan-y;user-select:none}@media (min-width:900px){#cv.candle{height:420px}}
+.ta-leg{display:flex;gap:4px 12px;flex-wrap:wrap;margin:6px 0 0}.ta-leg i{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-right:4px}
+.ta-row{padding:9px 0;border-bottom:1px solid var(--line)}.ta-row .row{justify-content:space-between;gap:8px;flex-wrap:nowrap}.ta-row p{margin:3px 0 0}
 .cot{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 0;font:inherit;color:inherit;cursor:pointer}
 .cot .pc{margin:6px 0 4px}.cot .spark{display:inline-block;vertical-align:middle;margin-top:4px}
 

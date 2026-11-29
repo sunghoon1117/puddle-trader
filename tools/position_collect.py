@@ -5,10 +5,11 @@
   · 기관 보유 요약: Nasdaq 공개 API(13F 기반)
   · 한국 투자자별 순매매(개인·기관·외국인): 네이버 금융 공개 JSON
   · 만기별 예상 변동 범위(등가격 콜+풋 가격)·실적 발표일과 과거 반응: Nasdaq 공개 API
+  · 행사가별 거래량과 감마 노출(GEX) 추정: Nasdaq 옵션 호가표(종목당 요청 1번)에서 계산
  접근을 막으면(403/429) 우회하지 않고 해당 출처만 12시간 쉬며 이전 데이터를 유지한다. 하루 약 1회만 새로 받는다(--force 로 강제).
  환경변수 SITE_URL: 직전 배포본을 이어받아 이력을 보존.
 """
-import datetime as dt, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime as dt, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
@@ -154,6 +155,7 @@ def options_summary(sym, spot, today):
             v[1] += p
     nk = near(allk)
     return {
+        "_oi": data,                       # 감마 계산용 원본(저장 전에 뺀다)
         "asof": today, "spot": spot,
         "expiries": [{"d": e, "c": totals[e][0], "p": totals[e][1], "pain": max_pain(data[e]), "monthly": third_friday(e), "strikes": rows(data[e])} for e in pick],
         "all": {"c": sum(t[0] for t in totals.values()), "p": sum(t[1] for t in totals.values()), "strikes": rows(allk)},
@@ -264,11 +266,11 @@ def mid(bid, ask):
     return (b + a) / 2 if b is not None and a is not None and a > 0 and b >= 0 and a >= b else None
 
 
-def expected_move(sym, cls):
-    """등가격(현재가에 가장 가까운 행사가) 콜+풋 중간값 ≈ 그 만기까지 시장이 값 매긴 변동폭(±). 방향 정보는 없다."""
-    url = (f"https://api.nasdaq.com/api/quote/{sym}/option-chain?assetclass={cls}&limit=5000&fromdate=all&todate=undefined"
-           "&excode=oprac&callput=callput&money=at&type=all")
-    d = json.loads(get(url, "nasdaq", 60)).get("data") or {}
+def option_chain(sym, cls):
+    """Nasdaq 옵션 호가표 전체(cls: stocks·etf·index) → 기준 가격·기준일·만기별 행사가의 호가·거래량·미결제약정"""
+    url = (f"https://api.nasdaq.com/api/quote/{sym}/option-chain?assetclass={cls}&limit=20000&fromdate=all&todate=undefined"
+           "&excode=oprac&callput=callput&money=all&type=all")
+    d = json.loads(get(url, "nasdaq", 90)).get("data") or {}
     head = d.get("lastTrade") or ""
     m = re.search(r"([0-9][0-9,]*\.?[0-9]*)\s*\(AS OF ([A-Z]{3} [0-9]{1,2}, [0-9]{4})", head)
     if not m:
@@ -280,21 +282,106 @@ def expected_move(sym, cls):
         if r.get("expirygroup"):
             group = dt.datetime.strptime(r["expirygroup"], "%B %d, %Y").date()
             continue
-        k, c, p = num(r.get("strike")), mid(r.get("c_Bid"), r.get("c_Ask")), mid(r.get("p_Bid"), r.get("p_Ask"))
-        if group and k and c and p:
-            wide = (num(r.get("c_Ask")) - num(r.get("c_Bid")) + num(r.get("p_Ask")) - num(r.get("p_Bid"))) > 0.3 * (c + p)
-            chain.setdefault(group, []).append((k, c + p, wide))
-    rows = []
-    for e in sorted(chain):
-        if e <= asof:
+        k = num(r.get("strike"))
+        if not group or not k:
             continue
-        k, straddle, wide = min(chain[e], key=lambda x: abs(x[0] - spot))
+        side = lambda p: {"bid": num(r.get(p + "_Bid")), "ask": num(r.get(p + "_Ask")), "vol": int(num(r.get(p + "_Volume")) or 0), "oi": int(num(r.get(p + "_Openinterest")) or 0)}
+        chain.setdefault(group, {})[k] = (side("c"), side("p"))
+    if not chain or not spot:
+        raise RuntimeError("옵션 호가 없음")
+    return {"asof": asof, "spot": spot, "exp": chain}
+
+
+def expected_move(ch):
+    """등가격(현재가에 가장 가까운 행사가) 콜+풋 중간값 ≈ 그 만기까지 시장이 값 매긴 변동폭(±). 방향 정보는 없다."""
+    spot, rows = ch["spot"], []
+    for e in sorted(ch["exp"]):
+        if e <= ch["asof"]:
+            continue
+        quoted = []
+        for k, (c, p) in ch["exp"][e].items():
+            cm, pm = mid(c["bid"], c["ask"]), mid(p["bid"], p["ask"])
+            if cm and pm:
+                quoted.append((k, cm + pm, (c["ask"] - c["bid"] + p["ask"] - p["bid"]) > 0.3 * (cm + pm)))
+        if not quoted:
+            continue
+        k, straddle, wide = min(quoted, key=lambda x: abs(x[0] - spot))
         if abs(k / spot - 1) > 0.08:            # 현재가 근처 행사가가 없으면 신뢰할 수 없음
             continue
         rows.append([e.isoformat(), k, round(straddle, 2), 1 if wide else 0])
     if not rows:
         raise RuntimeError("등가격 호가 없음")
-    return {"asof": asof.isoformat(), "spot": spot, "rows": rows}
+    return {"asof": ch["asof"].isoformat(), "spot": spot, "rows": rows}
+
+
+# ───────── 행사가별 거래량·감마 노출(GEX) 추정 ─────────
+def norm_cdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def bs_price(s, k, t, r, v, call):
+    d1 = (math.log(s / k) + (r + v * v / 2) * t) / (v * math.sqrt(t))
+    d2 = d1 - v * math.sqrt(t)
+    if call:
+        return s * norm_cdf(d1) - k * math.exp(-r * t) * norm_cdf(d2)
+    return k * math.exp(-r * t) * norm_cdf(-d2) - s * norm_cdf(-d1)
+
+
+def implied_vol(price, s, k, t, r, call):
+    """호가 중간값에서 내재변동성(이분법). 범위를 벗어난 가격이면 None"""
+    lo, hi = 0.03, 6.0
+    if not price or price <= bs_price(s, k, t, r, lo, call) or price >= bs_price(s, k, t, r, hi, call):
+        return None
+    for _ in range(50):
+        m = (lo + hi) / 2
+        if bs_price(s, k, t, r, m, call) > price:
+            hi = m
+        else:
+            lo = m
+    return (lo + hi) / 2
+
+
+def bs_gamma(s, k, t, r, v):
+    d1 = (math.log(s / k) + (r + v * v / 2) * t) / (v * math.sqrt(t))
+    return math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (s * v * math.sqrt(t))
+
+
+def option_flows(ch, picks, rate, oi=None):
+    """행사가별 [행사가, 콜 거래량, 풋 거래량, 콜 감마, 풋 감마].
+    감마 = 기초자산이 1% 움직일 때 옵션 매도·매수자가 헤지해야 하는 금액의 크기(천 달러) = 감마 × 미결제약정 × 100 × S² × 1%.
+    미결제약정은 OCC 값(oi: 만기→행사가→[콜,풋]), 없으면 호가표 값. 내재변동성은 외가격 쪽 호가 중간값에서 구한다.
+    딜러가 어느 쪽인지는 알 수 없어 부호는 화면에서 '가정'으로만 붙인다."""
+    s, asof = ch["spot"], ch["asof"]
+    live = [e for e in sorted(ch["exp"]) if e > asof]
+    total, per, oi_all, oi_ok = {}, {}, 0, 0
+    for e in live:
+        t = max((e - asof).days, 0.5) / 365
+        rows = per.setdefault(e.isoformat(), {})
+        occ = (oi or {}).get(e.isoformat())
+        for k, (c, p) in ch["exp"][e].items():
+            if not s * 0.6 <= k <= s * 1.4:
+                continue
+            call_side = k >= s
+            q = c if call_side else p
+            iv = implied_vol(mid(q["bid"], q["ask"]), s, k, t, rate, call_side)
+            g = bs_gamma(s, k, t, rate, iv) * 100 * s * s * 0.01 / 1000 if iv else 0
+            coi, poi = occ.get(k, (0, 0)) if occ is not None else (c["oi"], p["oi"])
+            oi_all += coi + poi
+            oi_ok += coi + poi if iv else 0
+            row = [c["vol"], p["vol"], g * coi, g * poi]
+            if any(row):
+                rows[k] = row
+                a = total.setdefault(k, [0, 0, 0, 0])
+                for i in range(4):
+                    a[i] += row[i]
+
+    def pack(m):
+        return [[k, m[k][0], m[k][1], round(m[k][2]), round(m[k][3])] for k in sorted(m)]
+
+    if not total:
+        raise RuntimeError("거래량·감마 자료 없음")
+    return {"asof": asof.isoformat(), "spot": s, "cover": round(oi_ok / oi_all, 3) if oi_all else 0,
+            "expiries": [{"d": d, "rows": pack(per[d])} for d in picks if per.get(d)], "all": pack(total)}
 
 
 # ───────── 실적 발표일·과거 반응 ─────────
@@ -339,7 +426,7 @@ def estimate_next(dates, today):
 def earnings(sym, cal, today):
     j = json.loads(get(f"https://api.nasdaq.com/api/company/{sym}/earnings-surprise", "nasdaq", 30))
     rows = (((j.get("data") or {}).get("earningsSurpriseTable") or {}).get("rows")) or []
-    px = load(os.path.join(DATA, "px", safe(sym) + ".json"), None) or {"d": [], "c": []}
+    px = site_or_local(f"px/{safe(sym)}.json", None) or {"d": [], "c": []}
     past = []
     for r in rows:
         m, d, y = r["dateReported"].split("/")
@@ -359,7 +446,8 @@ def earnings(sym, cal, today):
 
 
 def last_close(sym):
-    px = load(os.path.join(DATA, "px", safe(sym) + ".json"), None)
+    """최신 종가: 배포본과 저장소 시세 중 더 새 것(PC 저장소의 시세 파일은 오래됐을 수 있다)"""
+    px = site_or_local(f"px/{safe(sym)}.json", None)
     return px["c"][-1] if px and px.get("c") else None
 
 
@@ -401,12 +489,17 @@ def main():
 
     stocks = {w["sym"] for w in us if w.get("type") == "stock"}
     cal = run("실적 일정", lambda: earnings_calendar(stocks, today)) or {}
-    upcoming = []
+    upcoming, chains = [], {}
+    irx = last_close("^IRX")
+    rate = irx / 100 if irx and 0 <= irx < 20 else 0.04          # 감마 계산용 무위험 금리(미 3개월물)
     for w in us:
         s = w["sym"]
         rel = f"pos/{safe(s)}.json"
         cur = site_or_local(rel, {"s": s, "t": 0})
-        o = run(f"{s} 옵션", lambda: options_summary(s, last_close(s), today))
+        ch = run(f"{s} 옵션 호가", lambda: option_chain(s, "stocks" if w.get("type") == "stock" else "etf"))
+        chains[s] = ch
+        o = run(f"{s} 옵션", lambda: options_summary(s, ch["spot"] if ch else last_close(s), today))
+        oi = o.pop("_oi") if o else None
         if o:
             cur["opt"] = o
         si = run(f"{s} 공매도 잔고", lambda: short_interest(s)) if w.get("type") == "stock" else None
@@ -415,9 +508,13 @@ def main():
         ins = run(f"{s} 기관 보유", lambda: institutional(s)) if w.get("type") == "stock" else None
         if ins:
             cur["inst"] = ins
-        em = run(f"{s} 예상 범위", lambda: expected_move(s, "stocks" if w.get("type") == "stock" else "etf"))
-        if em:
-            cur["em"] = em
+        if ch:
+            em = run(f"{s} 예상 범위", lambda: expected_move(ch))
+            if em:
+                cur["em"] = em
+            fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, oi))
+            if fl:
+                cur["flow"] = fl
         er = run(f"{s} 실적", lambda: earnings(s, cal, today)) if w.get("type") == "stock" else None
         if er:
             cur["earn"] = er
@@ -428,23 +525,31 @@ def main():
         dump(rel, cur)
         files.append(f"{safe(s)}.json")
 
-    spots = {"SPX": (last_close("SPY") or 0) * 10 or None, "NDX": None, "VIX": last_close("^VIX")}
-    ndx = load(os.path.join(DATA, "px", "QQQ.json"), None)
-    if ndx:
-        spots["NDX"] = ndx["c"][-1] * 41            # QQQ×약 41 = 나스닥100 근사(행사가 범위 필터용)
+    ndx_ch = run("NDX 옵션 호가", lambda: option_chain("NDX", "index"))
+    spy_ch = chains.get("SPY") or run("SPY 옵션 호가", lambda: option_chain("SPY", "etf"))
+    spy = spy_ch["spot"] if spy_ch else last_close("SPY")
+    qqq = last_close("QQQ")
+    # SPX 는 SPY×10 근사(행사가 범위 필터용), NDX 는 호가표의 지수값(없으면 QQQ×약 41)
+    spots = {"SPX": spy * 10 if spy else None, "NDX": ndx_ch["spot"] if ndx_ch else (qqq * 41 if qqq else None), "VIX": last_close("^VIX")}
     for s in INDEX_OPT:
         rel = f"pos/IDX_{s}.json"
         cur = site_or_local(rel, {"s": s, "t": 0})
         o = run(f"{s} 지수 옵션", lambda: options_summary(s, spots[s], today))
+        oi = o.pop("_oi") if o else None
         if o:
-            o["approxSpot"] = s != "VIX"
+            o["approxSpot"] = s == "SPX" or (s == "NDX" and not ndx_ch)
             cur["opt"] = o
-        if s in ("NDX", "SPX"):   # SPX 옵션 가격은 이 출처에 없어 SPY(ETF)의 비율로 대신한다
-            em = run(f"{s} 예상 범위", lambda: expected_move("NDX", "index") if s == "NDX" else expected_move("SPY", "etf"))
+        ch = ndx_ch if s == "NDX" else spy_ch if s == "SPX" else None   # SPX 옵션 가격은 이 출처에 없어 SPY(ETF)의 비율로 대신한다
+        if ch:
+            em = run(f"{s} 예상 범위", lambda: expected_move(ch))
             if em:
                 if s == "SPX":
                     em["proxy"] = "SPY"
                 cur["em"] = em
+        if s == "NDX" and ch:
+            fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, oi))
+            if fl:
+                cur["flow"] = fl
         cur["s"], cur["t"] = s, int(time.time())
         dump(rel, cur)
         files.append(f"IDX_{s}.json")

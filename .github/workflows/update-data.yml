@@ -63,7 +63,7 @@ jobs:
         run: python tools/position_collect.py ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
       - name: 앱 버전 파일 생성 (코드가 바뀐 때만 값이 바뀜 → 설치된 앱이 스스로 새로고침)
         run: |
-          V=$(cat index.html app.js detail.js weekend.js positions.js engine.js bt-worker.js styles.css sw.js guide.html manifest.webmanifest | sha256sum | cut -c1-12)
+          V=$(cat index.html app.js detail.js weekend.js positions.js engine.js ta.js bt-worker.js styles.css sw.js guide.html manifest.webmanifest | sha256sum | cut -c1-12)
           echo "{\"v\":\"$V\"}" > version.json
       - name: 수집 데이터 JSON 무결성 확인(깨진 파일이 있으면 배포하지 않음)
         run: python tools/validate_data.py
@@ -71,7 +71,7 @@ jobs:
         run: |
           python tools/privacy_check.py
           mkdir -p _site
-          cp -r index.html guide.html styles.css app.js detail.js weekend.js positions.js engine.js bt-worker.js sw.js version.json manifest.webmanifest icon.svg icon-180.png icon-192.png icon-512.png icon-maskable-512.png data _site/
+          cp -r index.html guide.html styles.css app.js detail.js weekend.js positions.js engine.js ta.js bt-worker.js sw.js version.json manifest.webmanifest icon.svg icon-180.png icon-192.png icon-512.png icon-maskable-512.png data _site/
           find _site -name '*.tmp' -delete
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b   # v5.0.0
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa   # v3.0.1
