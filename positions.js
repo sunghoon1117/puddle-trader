@@ -43,7 +43,7 @@ function optBars(rows, spot, mode, zoom, wide) {
   const pick = (f, cond) => full.filter(r => cond(r) && f(r) > 0).sort((a, b) => f(b) - f(a))[0];
   // 콜 벽·풋 벽: 감마는 순액이 가장 큰/작은 행사가, 나머지는 현재가 위의 최대 콜 · 아래의 최대 풋
   const cw = gex ? pick(r => r[1] - r[2], () => true) : pick(r => r[1], r => r[0] >= spot), pw = gex ? pick(r => r[2] - r[1], () => true) : pick(r => r[2], r => r[0] <= spot);
-  const all = list.flatMap(val), top = Math.max(0, ...all), bot = Math.min(0, ...all), span = (top - bot) || 1, yHi = top + span * .08, yLo = bot - span * .08;
+  const all = list.flatMap(val), top = Math.max(0, ...all), bot = Math.min(0, ...all), span = (top - bot) || 1, yHi = top + span * .08, yLo = Math.min(bot, -span * .22) - span * .04;   // 아래쪽이 작아도 이름표가 막대를 가리지 않게 자리를 둔다
   const W = 340, H = 250, pl = 44, pr = 6, pt = 20, pb = 20, x0 = list[0][0], x1 = list.at(-1)[0], gap = list.length > 1 ? Math.min(...list.slice(1).map((r, i) => r[0] - list[i][0])) : spot * .01;
   const a = Math.min(x0, spot) - gap, z = Math.max(x1, spot) + gap, X = k => pl + (k - a) / (z - a) * (W - pl - pr), Y = v => pt + (yHi - v) / (yHi - yLo) * (H - pt - pb), bw = Math.max(1.4, Math.min(11, (X(a + gap) - pl) * .72));
   const fm = v => gex ? money1(v) : qty(v), bar = (k, v) => v ? `<rect x="${(X(k) - bw / 2).toFixed(1)}" y="${Math.min(Y(v), Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.8, Math.abs(Y(v) - Y(0))).toFixed(1)}" class="${v > 0 ? 'gx-u' : 'gx-d'}"/>` : '';
