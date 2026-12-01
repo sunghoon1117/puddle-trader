@@ -89,7 +89,7 @@ jobs:
           cp -r index.html guide.html styles.css app.js detail.js weekend.js positions.js engine.js ta.js bt-worker.js sw.js version.json manifest.webmanifest icon.svg icon-180.png icon-192.png icon-512.png icon-maskable-512.png data _site/
           find _site -name '*.tmp' -delete
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b   # v5.0.0
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa   # v3.0.1
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9   # v5.0.0
         with: { path: _site }
       - id: deployment
         continue-on-error: true      # GitHub 쪽 아티팩트 조회 지연(일시 오류)은 한 번 더 시도
