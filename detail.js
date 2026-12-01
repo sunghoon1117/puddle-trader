@@ -54,7 +54,8 @@ function dtSeries(key) {
   }
   if (k === 'sv') { const d0 = POS[posFile(a)], r = (d0 && d0.shortVol || []).filter(x => x[2] > 0); if (r.length < 2) return null; return mk(a + ' · 일별 공매도 거래 비중', r.map(x => x[0]), r.map(x => x[1] / x[2] * 100), { desc: '하루 거래 중 공매도로 체결된 비율입니다(FINRA 장외 보고 기준). 시장조성자 거래도 포함되어 숏 포지션 규모와는 다릅니다.', unit: '%', mode: 'abs', dec: 1, src: 'FINRA 일별 공매도 거래량' }); }
   if (k === 'kr') { const d0 = POS[posFile(a)], r = d0 && d0.kr; if (!r || r.length < 2) return null; const i = { ind: 1, inst: 2, frgn: 3 }[b], nm = { ind: '개인', inst: '기관', frgn: '외국인' }[b]; if (!i) return null; let s = 0; return mk(a + ' · ' + nm + ' 누적 순매수(주)', r.map(x => x[0]), r.map(x => (s += x[i] || 0)), { desc: '수집 기간 첫날부터 더한 순매수 수량입니다. 올라가면 계속 사는 중, 내려가면 파는 중입니다.', unit: '', mode: 'abs', dec: 0, src: '네이버 금융' }); }
-  if (k === 'cta') { const m = ctaCalc(a); if (!m) return null; const ix = m.idx.map((v, i) => v == null ? -1 : i).filter(i => i >= 0); return mk('CTA 추정 순포지션 · ' + ((CTA_MKTS.find(x => x[0] === a) || [a, a])[1]), ix.map(i => m.d[i]), ix.map(i => m.idx[i]), { desc: '가격으로 계산한 추세추종 모형 값입니다(실제 보유 아님). +면 순매수, −면 순매도 쪽이며 100 은 최근 5년 중 가장 큰 크기입니다.', unit: '', mode: 'abs', dec: 0, src: '앱 자체 계산(Yahoo 가격)' }); }
+  if (k === 'cft') { const m = POS.cot && POS.cot.net && POS.cot.net[a]; if (!m || m.rows.length < 20) return null; const x = cftStat(m); return mk(m.name + ' · ' + (CFT_KIND[m.kind] || '') + ' 순포지션', m.rows.map(r => r[0]), x.net, { desc: '(롱−숏)÷미결제약정(%)입니다. +면 순매수, −면 순매도이며 화요일 기준·금요일 발표입니다. 차익 거래·헤지용 포지션도 섞여 있어 수준보다 변화를 봅니다.', unit: '%', mode: 'abs', dec: 1, src: m.kind === 'mm' ? 'CFTC 세분류(Disaggregated) 주간 보고서' : m.kind === 'nc' ? 'CFTC 구 양식(Legacy) 주간 보고서' : 'CFTC TFF 주간 보고서' }); }
+  if (k === 'cta') { const m = ctaCalc(a); if (!m) return null; const ix = m.idx.map((v, i) => v == null ? -1 : i).filter(i => i >= 0); return mk('CTA 가격 모형 · ' + ((CTA_MKTS.find(x => x[0] === a) || [a, a])[1]), ix.map(i => m.d[i]), ix.map(i => m.idx[i]), { desc: '가격으로 계산한 추세추종 모형 값입니다(실제 보유 아님). +면 순매수, −면 순매도 쪽이며 100 은 최근 5년 중 가장 큰 크기입니다.', unit: '', mode: 'abs', dec: 0, src: '앱 자체 계산(Yahoo 가격)' }); }
   if (k === 'margin') { const m = POS.leverage && POS.leverage.margin; if (!m || m.length < 24) return null; return mk('미국 신용융자 잔고(십억 달러)', m.map(x => x[0] + '-01'), m.map(x => x[1] / 1000), { desc: '증권사에서 돈을 빌려 산 잔액입니다(월말 기준). 빠르게 늘면 빚을 낸 투자가 많아진 것이고, 급감은 강제 청산과 함께 나타나곤 합니다.', unit: '', mode: 'pct', dec: 0, src: 'FINRA 신용융자 통계(월간)' }); }
   if (k === 'lev') { const s = POS.leverage && POS.leverage.sets && POS.leverage.sets[a]; if (!s) return null; const x = levStat(s); return mk(a + ' · 레버리지 ETF 상승형 거래 비중', s.rows.map(r => r[0]), x.ma.map(v => v * 100), { desc: '상승형 ETF 거래대금 ÷ (상승형+하락형), 배수 반영 5일 평균입니다. 보유 잔고가 아니라 거래입니다.', unit: '%', mode: 'abs', dec: 0, src: 'Yahoo Finance 일봉' }); }
   if (k === 'cot') { const m = POS.cot && POS.cot.markets && POS.cot.markets[a]; if (!m) return null; const g = COT_GROUPS.find(x => x[0] === b); if (!g) return null; return mk(m.name + ' · ' + g[1] + ' 순포지션(롱−숏)', m.hist.map(x => x.d), m.hist.map(x => x[b][0] - x[b][1]), { desc: g[2] + '. 롱 계약에서 숏 계약을 뺀 값입니다(화요일 기준, 금요일 발표). 헤지 목적의 숏도 포함됩니다.', unit: '', mode: 'abs', dec: 0, src: 'CFTC TFF 주간 보고서' }); }
@@ -145,7 +146,14 @@ function valCalc(sym) {
   const ype = tl('PeRatio'), ypev = ype ? ype[1] : null; o.curMismatch = !!(typeof o.per === 'number' && ypev > 0 && (o.per / ypev > 3 || o.per / ypev < 1 / 3)); if (o.curMismatch) o.per = ypev;   // 재무 통화와 주가 통화가 다르면 야후 값을 쓰고 통화가 섞이는 비율은 숨긴다
   const shs = lastOf(a.BasicAverageShares), mcNow = shs && px ? shs * px : null;
   const tv = k => { const x = tl(k); return x ? x[1] : null; };
-  o.fper = tv('ForwardPeRatio'); o.pbr = tv('PbRatio'); o.psr = tv('PsRatio'); o.evebitda = tv('EnterprisesValueEBITDARatio'); o.peg = tv('PegRatio'); o.mc = mc ? mc[1] : null; o.mcAsof = mc ? mc[0] : null;
+  // 야후의 비율·시가총액은 과거 어느 날 값이라, 그 뒤 주가가 움직인 만큼 현재가로 환산한다(원래 값과 날짜는 함께 보여 준다)
+  const S0 = PX[sym], move = day => { if (!S0 || !px || !day || S0.d.at(-1) < day) return null; for (let i = S0.d.length - 1; i >= 0; i--) if (S0.d[i] <= day) return S0.c[i] > 0 && Date.parse(day) - Date.parse(S0.d[i]) <= 7 * 864e5 ? px / S0.c[i] : null; return null; };
+  const adj = (o.adj = {}), scaled = k => { const x = tl(k); if (!x) return null; const f = move(x[0]); if (f != null) adj[k] = { d: x[0], raw: x[1] }; return f != null ? x[1] * f : x[1]; };
+  o.fper = scaled('ForwardPeRatio'); o.pbr = scaled('PbRatio'); o.psr = scaled('PsRatio'); o.peg = scaled('PegRatio'); o.mc = scaled('MarketCap'); o.mcAsof = mc ? mc[0] : null;
+  const ev = tl('EnterprisesValueEBITDARatio'); o.evebitda = ev ? ev[1] : null;
+  if (ev && mc && debt != null && cash != null && !o.curMismatch) {   // 기업가치 = 시가총액 + 순부채: 시가총액 부분만 주가를 따라 움직인다
+    const f = move(ev[0]), g = move(mc[0]); if (f != null && g != null) { const mc0 = mc[1] * g / f, ev0 = mc0 + debt - cash; if (ev0 > 0 && ev0 + mc0 * (f - 1) > 0) { o.evebitda = ev[1] * (ev0 + mc0 * (f - 1)) / ev0; adj.EnterprisesValueEBITDARatio = { d: ev[0], raw: ev[1] }; } }
+  }
   o.pcf = px && f.cfps > 0 && !o.curMismatch ? px / f.cfps : null; o.cfy = px && f.cfps > 0 && !o.curMismatch ? f.cfps / px : null; o.fcfy = fcf && (mcNow || o.mc) && !o.curMismatch ? fcf / (mcNow || o.mc) : null; o.cagr = f.cagr ?? null;
   o.roe = ni != null && eq > 0 ? ni / eq : null; o.opm = oi != null && rev > 0 ? oi / rev : null; o.npm = ni != null && rev > 0 ? ni / rev : null; o.de = debt != null && eq > 0 ? debt / eq : null; o.netcash = debt != null && cash != null && !o.curMismatch ? cash - debt : null;
   const rp = prevYr(a.TotalRevenue), np = prevYr(a.NetIncome); o.revg = rev != null && rp > 0 ? rev / rp - 1 : null; o.nig = ni != null && np > 0 ? ni / np - 1 : null; o.divy = div != null && (mcNow || o.mc) && !o.curMismatch ? -div / (mcNow || o.mc) : null;
@@ -173,11 +181,12 @@ function valCard(sym) {
   h += `<h3 style="margin-top:14px">밸류에이션 <span class="muted small">(일반 지표)</span></h3>`;
   const perTxt = v.per === 'neg' ? '적자' : v.per != null ? fm(v.per) + '배' : '–', perNote = (v.per > 0 && v.perMed ? `과거 중앙값 ${fm(v.perMed)}배 대비 ${(v.per / v.perMed * 100).toFixed(0)}%` : '주가 ÷ 12개월 주당순이익') + (v.curMismatch ? ' · 재무 통화 차이로 야후 제공 PER 사용' : '') + (v.perAsof ? ` · EPS ${v.eps != null ? v.eps.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '–'} (${esc(v.perAsof)})` : '');
   h += row('PER', perTxt, typeof v.per === 'number' && v.perMed ? (v.per <= v.perMed * .85 ? ['자기 과거 중앙값보다 낮음(싸다는 뜻 아님)', 'mut'] : v.per >= v.perMed * 1.2 ? ['자기 과거 중앙값보다 높음', 'mut'] : ['자기 과거 중앙값 수준', 'mut']) : null, perNote, 'per:' + sym, sp('per:' + sym));
-  h += row('선행 PER (야후 추정)', v.fper != null ? fm(v.fper) + '배' : '–', null, '추정치라 틀릴 수 있음 — 참고만', 'val:' + sym + ':ForwardPeRatio');
-  h += row('PBR', v.pbr != null ? fm(v.pbr, 2) + '배' : '–', null, '주가 ÷ 주당순자산', 'val:' + sym + ':PbRatio', sp('val:' + sym + ':PbRatio'));
-  h += row('PSR', v.psr != null ? fm(v.psr, 2) + '배' : '–', null, '시가총액 ÷ 매출', 'val:' + sym + ':PsRatio', sp('val:' + sym + ':PsRatio'));
-  h += row('EV/EBITDA', v.evebitda != null ? fm(v.evebitda) + '배' : '–', null, '부채까지 포함한 기업가치 ÷ 영업이익+감가상각', 'val:' + sym + ':EnterprisesValueEBITDARatio', sp('val:' + sym + ':EnterprisesValueEBITDARatio'));
-  h += row('시가총액', bigU(v.mc), null, v.mcAsof ? '기준 ' + v.mcAsof : '', 'val:' + sym + ':MarketCap');
+  const was = (k, f = x => fm(x, 2) + '배') => { const a = v.adj[k], last = ((valRaw(sym) || {}).t || {})[k]; return a ? ` · 현재가 환산(야후 ${esc(a.d)} 값 ${f(a.raw)})` : last && last.length ? ` · 야후 ${esc(last.at(-1)[0])} 값 그대로` : ''; };
+  h += row('선행 PER (야후 추정)', v.fper != null ? fm(v.fper) + '배' : '–', null, '추정치라 틀릴 수 있음' + was('ForwardPeRatio'), 'val:' + sym + ':ForwardPeRatio');
+  h += row('PBR', v.pbr != null ? fm(v.pbr, 2) + '배' : '–', null, '주가 ÷ 주당순자산' + was('PbRatio'), 'val:' + sym + ':PbRatio', sp('val:' + sym + ':PbRatio'));
+  h += row('PSR', v.psr != null ? fm(v.psr, 2) + '배' : '–', null, '시가총액 ÷ 매출' + was('PsRatio'), 'val:' + sym + ':PsRatio', sp('val:' + sym + ':PsRatio'));
+  h += row('EV/EBITDA', v.evebitda != null ? fm(v.evebitda) + '배' : '–', null, '기업가치(부채 포함) ÷ 영업이익+감가상각' + was('EnterprisesValueEBITDARatio'), 'val:' + sym + ':EnterprisesValueEBITDARatio', sp('val:' + sym + ':EnterprisesValueEBITDARatio'));
+  h += row('시가총액', bigU(v.mc), null, was('MarketCap', bigU).replace(/^ · /, ''), 'val:' + sym + ':MarketCap');
   h += row('배당수익률', pc(v.divy), null, '연간 배당 지급액 ÷ 시가총액');
   h += `<h3 style="margin-top:14px">재무 건전성 <span class="muted small">(${esc(v.year || '')} 사업연도 기준)</span></h3>`;
   h += row('ROE (자기자본이익률)', pc(v.roe), T(v.roe, .15, .05), '순이익 ÷ 자기자본 — 15%↑이면 높은 편', 'va:' + sym + ':ROE', sp('va:' + sym + ':ROE'));

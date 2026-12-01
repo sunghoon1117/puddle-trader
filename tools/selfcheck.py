@@ -142,6 +142,28 @@ def check_options(uni, px):
     if st.get("notes"):
         bad.append(f"수집 문제 {len(st['notes'])}건: {st['notes'][0][:50]}")
     add("opt", "옵션 자료의 앞뒤가 맞음", not bad, ", ".join(bad[:4]) or f"{n}개 정상")
+    two = []
+    for w in uni["watch"]:
+        f = (local(f"pos/{safe(w['sym'])}.json") or {}).get("flow") or {}
+        if f.get("oiDiff") is not None:
+            two.append((f["oiDiff"], w["sym"]))
+    if two:
+        off = [f"{s} {x * 100:.1f}% 차이" for x, s in sorted(two, reverse=True) if x > 0.03]
+        add("oi2", "옵션 미결제약정이 두 출처(OCC·Nasdaq)에서 일치", not off, ", ".join(off[:4]) or f"{len(two)}개 일치(차이 3% 이내)")
+    cot = local("pos/cot.json", {}) or {}
+    net = cot.get("net") or {}
+    late = [f"{k} {v['rows'][-1][0]}" for k, v in net.items() if (TODAY - dt.date.fromisoformat(v["rows"][-1][0])).days > 16]
+    add("cot", "선물 순포지션(CFTC) 보고가 최신", bool(net) and not late, ", ".join(late[:4]) or (f"{len(net)}개 시장" if net else "자료 없음"))
+    tk = local("tracker/status.json", {}) or {}
+    ok_at = tk.get("sec_ok_at")
+    age = (NOW - ok_at) / 86400 if ok_at else None
+    add("sec", "PC 수집(SEC 거물 거래)이 최근 5일 안에 성공", age is not None and age <= 5, f"마지막 성공 {age:.1f}일 전" if age is not None else "성공 기록 없음 — PC 예약 작업·전원 확인")
+    ps = local("pos/status.json", {}) or {}
+    pa = (NOW - ps.get("t", 0)) / 86400
+    add("posage", "포지션·수급 수집이 최근 3일 안에 실행", pa <= 3, f"마지막 수집 {pa:.1f}일 전")
+    cal = local("calendar.json", {}) or {}
+    ahead = [e for e in cal.get("events", []) if "FOMC" in str(e) and TODAY.isoformat() <= str(e.get("d", "")) <= (TODAY + dt.timedelta(days=75)).isoformat()]
+    add("cal", "연준 회의 일정이 앞으로 75일 안에 있음", bool(ahead), f"{len(ahead)}건" if ahead else "일정 없음")
     mac = local("macro.json", {})
     old = [k for k, v in (mac.get("series") or {}).items() if (TODAY - dt.date.fromisoformat(v["d"][-1])).days > (75 if k == "UNRATE" else 20)]
     add("macro", "금리·경제지표가 최신", mac.get("series") and not old, ", ".join(old) or f"{len(mac.get('series', {}))}개")

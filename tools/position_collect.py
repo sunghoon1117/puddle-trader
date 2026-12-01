@@ -190,6 +190,50 @@ def cot_fetch():
     return out
 
 
+# ───────── 추세추종(CTA)·헤지펀드 순포지션 (CFTC 실제 보고) ─────────
+# 금융선물은 TFF 보고의 '레버리지 펀드'(헤지펀드·CTA), 원자재는 세분류 보고의 '운용 자금(Managed Money, CTA 포함)',
+# 'nc' 는 구 양식의 '비상업(투기)'. CTA 만 따로 떼어 공개하는 자료는 없다.
+CFTC_SRC = {"lev": ("gpe5-46if", "lev_money_positions_long", "lev_money_positions_short"),
+            "mm": ("72hh-3qpy", "m_money_positions_long_all", "m_money_positions_short_all"),
+            "nc": ("6dca-aqww", "noncomm_positions_long_all", "noncomm_positions_short_all")}
+CFTC_NET = [("ES", "13874+", "S&P500", "lev", "SPY"), ("NQ", "20974+", "나스닥100", "lev", "QQQ"), ("RTY", "239742", "러셀2000", "lev", "IWM"),
+            ("TY", "043602", "미 국채 10년", "lev", "IEF"), ("US", "020601", "미 장기국채", "lev", "TLT"), ("DX", "098662", "달러지수", "lev", "DX-Y.NYB"),
+            ("GC", "088691", "금", "mm", "GC=F"), ("CL", "067651", "원유(WTI)", "mm", "CL=F"), ("HG", "085692", "구리", "mm", "HG=F"),
+            ("ESNC", "13874+", "S&P500", "nc", "SPY"), ("NQNC", "20974+", "나스닥100", "nc", "QQQ")]
+
+
+def cftc_rows(kind, code, limit):
+    """[[기준일(화), 롱, 숏, 미결제약정], …] 오래된 것부터"""
+    ds, lf, sf = CFTC_SRC[kind]
+    q = {"$select": f"report_date_as_yyyy_mm_dd,open_interest_all,{lf},{sf}", "$where": f"cftc_contract_market_code='{code}'",
+         "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": str(limit)}
+    rows = json.loads(get(f"https://publicreporting.cftc.gov/resource/{ds}.json?" + urllib.parse.urlencode(q), "cftc"))
+    out = {}
+    for r in rows:
+        oi, long_, short = num(r.get("open_interest_all")), num(r.get(lf)), num(r.get(sf))
+        d = str(r.get("report_date_as_yyyy_mm_dd", ""))[:10]
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", d) and oi and long_ is not None and short is not None and 0 <= long_ <= oi and 0 <= short <= oi:
+            out[d] = [d, int(long_), int(short), int(oi)]
+    return [out[d] for d in sorted(out)]
+
+
+def cftc_net(weeks=270):
+    out, bad = {}, []
+    for key, code, name, kind, px in CFTC_NET:
+        try:
+            rows = cftc_rows(kind, code, weeks)
+            if len(rows) < 60:
+                raise RuntimeError("기록 %d주" % len(rows))
+            out[key] = {"name": name, "kind": kind, "px": px, "rows": rows}
+        except Blocked:
+            raise
+        except Exception as e:
+            bad.append(f"{key} {e}")
+    if bad and not out:
+        raise RuntimeError(", ".join(bad[:3]))
+    return out
+
+
 # ───────── 공매도 거래량 (FINRA) ─────────
 def short_volume(prev, syms, today):
     have = prev.get("days", {})
@@ -363,6 +407,7 @@ def option_flows(ch, picks, rate, oi=None):
     s, asof = ch["spot"], ch["asof"]
     live = [e for e in sorted(ch["exp"]) if e > asof]
     total, per, oi_all, oi_ok = {}, {}, 0, 0
+    two_all, two_diff = 0, 0        # OCC 와 Nasdaq 호가표의 미결제약정 대조(현재가 ±20%)
     for e in live:
         t = max((e - asof).days, 0.5) / 365
         rows = per.setdefault(e.isoformat(), {})
@@ -375,6 +420,9 @@ def option_flows(ch, picks, rate, oi=None):
             iv = implied_vol(mid(q["bid"], q["ask"]), s, k, t, rate, call_side)
             g = bs_gamma(s, k, t, rate, iv) * 100 * s * s * 0.01 / 1000 if iv else 0
             coi, poi = occ.get(k, (0, 0)) if occ is not None else (c["oi"], p["oi"])
+            if occ is not None and abs(k / s - 1) <= 0.2:
+                two_all += coi + poi
+                two_diff += abs(c["oi"] - coi) + abs(p["oi"] - poi)
             oi_all += coi + poi
             oi_ok += coi + poi if iv else 0
             unit = 100 * s / 1000
@@ -393,6 +441,7 @@ def option_flows(ch, picks, rate, oi=None):
     if not total:
         raise RuntimeError("거래량·감마 자료 없음")
     return {"asof": asof.isoformat(), "spot": s, "cover": round(oi_ok / oi_all, 3) if oi_all else 0,
+            "oiDiff": round(two_diff / two_all, 4) if two_all else None,
             "expiries": [{"d": d, "rows": pack(per[d])} for d in picks if per.get(d)], "all": pack(total)}
 
 
@@ -701,8 +750,9 @@ def main():
 
     cot_prev = site_or_local("pos/cot.json", {"t": 0, "markets": {}})
     c = run("선물 포지션(CFTC)", cot_fetch)
-    if c:
-        cot_prev = {"t": int(time.time()), "markets": c}
+    net = run("CTA·헤지펀드 순포지션(CFTC)", cftc_net)
+    if c or net:
+        cot_prev = {"t": int(time.time()), "markets": c or cot_prev.get("markets", {}), "net": {**cot_prev.get("net", {}), **(net or {})}}
     dump("pos/cot.json", cot_prev)
     files.append("cot.json")
 

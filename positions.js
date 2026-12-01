@@ -139,7 +139,33 @@ function levMarketCard() {
   return h + '<p class="small muted" style="margin:8px 0 0">헤지펀드(레버리지 펀드)의 선물 롱·숏은 아래 ‘선물 포지션’ 카드에 있습니다.</p></div>';
 }
 
-/* ───────── CTA(추세추종 펀드) 순포지션 추정 ───────── */
+/* ───────── CTA·헤지펀드 순포지션(CFTC 실제 보고, pos/cot.json 의 net) ───────── */
+const CFT_MAIN = ['ES', 'NQ', 'RTY', 'TY', 'US', 'DX', 'GC', 'CL', 'HG'], CFT_NC = ['ESNC', 'NQNC'];
+const CFT_KIND = { lev: '레버리지 펀드(헤지펀드·CTA)', mm: '운용 자금(CTA 포함)', nc: '비상업(투기) 전체' };
+// 순포지션 = (롱−숏) ÷ 미결제약정(%), 6주 변화(%p)와 그 변화가 최근 3년(156주) 중 어디쯤인지
+function cftStat(m) {
+  const net = m.rows.map(r => (r[1] - r[2]) / r[3] * 100), n = net.length, chg = net.map((v, i) => i >= 6 ? v - net[i - 6] : null), year = chg.slice(-156).filter(v => v != null), six = chg[n - 1];
+  return { net, chg, d: m.rows[n - 1][0], now: net[n - 1], week: net[n - 1] - net[n - 2], six, rank: year.filter(v => v <= six).length / year.length };
+}
+const pp = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%p';
+function cftRow(key, m) {
+  const x = cftStat(m), long = x.now >= 0, tag = x.rank >= .95 ? pill('6주 증가폭 3년 중 상위 5%', 'warn') : x.rank <= .05 ? pill('6주 감소폭 3년 중 상위 5%', 'warn') : '';
+  return `<button class="cot" data-dt="cft:${esc(key)}"><div class="row" style="justify-content:space-between"><b>${esc(m.name)}</b><span class="${cls(x.now)}">${long ? '순매수 ' : '순매도 '}${Math.abs(x.now).toFixed(1)}%</span></div><div class="row small" style="justify-content:space-between"><span class="muted">6주 <b class="${cls(x.six)}">${pp(x.six)}</b> · 1주 ${pp(x.week)}</span><span class="muted">${esc(CFT_KIND[m.kind] || '')}</span></div>${wkSpark(x.net.slice(-104), true, true)}<div class="row small" style="justify-content:space-between"><span class="muted">순포지션 2년 추이 ›</span>${tag}</div></button>`;
+}
+function cftHistory() {
+  const C = ref('cot_check'), M = C && C.markets; if (!M) return '';
+  const p = v => (v * 100).toFixed(0) + '%', line = (k, label) => { const m = M[k]; if (!m || !m.up || !m.up['13'] || !m.down['13'] || !m.all['13']) return ''; return `<tr><td>${label}<div class="small muted">${esc(String(m.from).slice(0, 4))}년~</div></td><td class="n">${p(m.up['13'].win)}<div class="small muted">${esc(m.up['13'].n)}회</div></td><td class="n">${p(m.down['13'].win)}<div class="small muted">${esc(m.down['13'].n)}회</div></td><td class="n">${p(m.all['13'].win)}</td></tr>`; };
+  const rows = line('ES', 'S&P500 레버리지 펀드') + line('NQ', '나스닥100 레버리지 펀드') + line('NQNC', '나스닥100 비상업') + line('ESNC', 'S&P500 비상업') + line('GC', '금 운용 자금') + line('CL', '원유 운용 자금');
+  return rows ? `<h3>과거 확인 <span class="muted small">13주 뒤 가격이 오른 비율</span></h3><div class="tw"><table><thead><tr><th>6주 변화가</th><th class="n">크게 늘 때</th><th class="n">크게 줄 때</th><th class="n">아무 주</th></tr></thead><tbody>${rows}</tbody></table></div><p class="small" style="margin:6px 0 0">‘크게’는 그때까지 기록의 상·하위 10%, 발표 뒤 첫 월요일부터 계산했습니다. <b>어느 쪽도 일관된 방향 신호로는 확인되지 않았습니다.</b> 시장·방향을 여러 개 비교해 일부 차이는 우연일 수 있습니다.</p>` : '';
+}
+function ctaCard() {
+  const d = POS.cot; loadPos('cot'); const net = d && d.net;
+  if (!net || !CFT_MAIN.some(k => net[k])) return `<div class="card"><h2>CTA·헤지펀드 순포지션 <span class="muted small">${d ? '자료 없음 · 다음 수집 때 표시' : '불러오는 중'}</span></h2>${ctaModel()}</div>`;
+  const asof = cftStat(net[CFT_MAIN.find(k => net[k])]).d, old = (Date.now() - Date.parse(asof)) / 864e5 > 12;
+  return `<div class="card"><h2>CTA·헤지펀드 순포지션 <span class="muted small">CFTC 실제 보고 · ${esc(asof)} 화요일 기준</span></h2>${old ? '<div class="note small" style="margin-bottom:8px">보고서가 평소보다 오래됐습니다(휴일·정부 일정으로 발표가 밀릴 수 있음).</div>' : ''}${staleNote(d.t)}<p class="small muted" style="margin:0 0 6px">순포지션은 (롱−숏)÷전체 계약입니다.</p>${CFT_MAIN.filter(k => net[k]).map(k => cftRow(k, net[k])).join('')}${CFT_NC.some(k => net[k]) ? `<h3>투기 거래자 전체 <span class="muted small">구 양식 ‘비상업’</span></h3>${CFT_NC.filter(k => net[k]).map(k => cftRow(k, net[k])).join('')}` : ''}${cftHistory()}<p class="small muted" style="margin:8px 0 0">CTA 만 따로 공개하는 자료는 없어 CTA 가 포함된 분류를 씁니다. 주가지수·국채의 숏에는 현물을 사고 선물을 파는 차익 거래가 많아 <b>수준보다 변화</b>를 보세요. 금요일 발표라 약 3일 늦고, 점수에는 반영하지 않습니다.</p>${ctaModel()}</div>`;
+}
+
+/* ───────── CTA 가격 모형(매일 갱신 · 실제 보유 아님) ───────── */
 const CTA_MKTS = [['SPY', 'S&P500'], ['QQQ', '나스닥100'], ['IWM', '러셀2000'], ['IEF', '미 국채 7~10년'], ['TLT', '미 장기국채'], ['GC=F', '금'], ['CL=F', '원유'], ['HG=F', '구리'], ['DX-Y.NYB', '달러지수']];
 const CTA_MEMO = {};
 function ctaCalc(s) {
@@ -151,16 +177,17 @@ function ctaCalc(s) {
   }
   return m;
 }
-function ctaCard() {
+function ctaModel() {
   const rows = CTA_MKTS.map(([s, name]) => {
     const m = ctaCalc(s); if (!m) return '';
     const w = Math.min(100, Math.abs(m.now)) / 2, long = m.now >= 0, f = v => v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2);
     const near = m.flips.slice().sort((a, b) => Math.abs(a[1] / m.last - 1) - Math.abs(b[1] / m.last - 1))[0];
-    return `<button class="cot" data-dt="cta:${esc(s)}"><div class="row" style="justify-content:space-between"><b>${name}</b><span class="${Math.abs(m.now) < .5 ? 'muted' : long ? 'pos' : 'neg'}">${Math.abs(m.now) < .5 ? '중립' : (long ? '순매수 ' : '순매도 ') + Math.abs(m.now).toFixed(0)} <span class="small muted">(1주 ${m.week >= 0 ? '+' : ''}${m.week.toFixed(0)})</span></span></div><div class="ctab"><i class="${long ? 'l' : 's'}" style="width:${w.toFixed(1)}%"></i></div><div class="small muted">다음 마감이 <b>${f(near[1])}</b>(${F.pct(near[1] / m.last - 1)}) 위면 ${near[0]}일 신호 매수, 아래면 매도 ›</div></button>`;
+    return `<button class="cot" data-dt="cta:${esc(s)}"><div class="row" style="justify-content:space-between"><b>${name}</b><span class="${Math.abs(m.now) < .5 ? 'muted' : long ? 'pos' : 'neg'}">${Math.abs(m.now) < .5 ? '중립' : (long ? '매수 쪽 ' : '매도 쪽 ') + Math.abs(m.now).toFixed(0)} <span class="small muted">(1주 ${m.week >= 0 ? '+' : ''}${m.week.toFixed(0)})</span></span></div><div class="ctab"><i class="${long ? 'l' : 's'}" style="width:${w.toFixed(1)}%"></i></div><div class="small muted">다음 마감이 <b>${f(near[1])}</b>(${F.pct(near[1] / m.last - 1)}) 위면 ${near[0]}일 신호 매수, 아래면 매도 ›</div></button>`;
   }).join('');
   if (!rows) return '';
   const C = ref('cta_check'), fit = C && C.funds ? Object.entries(C.funds).map(([k, x]) => `${k} ${x.weekly.toFixed(2)}`).join(' · ') : '';
-  return `<div class="card"><h2>CTA 추정 순포지션 <span class="muted small">추세추종 펀드 · 가격으로 계산한 모형</span></h2>${rows}<p class="small muted" style="margin:8px 0 0"><b>실제 보유 자료가 아닙니다.</b> 20·60·120·250일 추세 방향에 변동성 조절을 곱한 일반적인 추세추종 방식을 흉내 낸 값이며, 100 은 그 시장의 최근 5년 중 가장 큰 크기입니다.${fit ? ` 확인: 이 모형의 주간 수익과 실제 추세추종 ETF 의 상관 ${esc(fit)}(1이면 똑같이 움직임) → <b>방향을 대략 참고하는 수준</b>입니다.` : ''} 점수에는 반영하지 않습니다.</p></div>`;
+  const Q = ref('cot_check'), mc = Q && Q.model, corr = mc ? [['ES', 'S&P500'], ['NQ', '나스닥100'], ['TY', '국채 10년'], ['GC', '금'], ['CL', '원유'], ['HG', '구리']].filter(([k]) => mc[k]).map(([k, n]) => `${n} ${mc[k].corr.toFixed(2)}`).join(' · ') : '';
+  return `<details style="margin-top:12px"><summary class="b" style="cursor:pointer">가격으로 계산한 추세추종 모형(매일) 보기</summary><p class="small" style="margin:8px 0"><b>실제 보유 자료가 아닙니다.</b>${corr ? ` 위 CFTC 보고의 주간 변화와의 상관은 ${esc(corr)} 로, <b>주가지수·국채에서는 실제 포지션과 맞지 않았습니다.</b>` : ''}${fit ? ` 추세추종 ETF 수익과의 상관은 ${esc(fit)} 입니다.` : ''}</p>${rows}<p class="small muted" style="margin:8px 0 0">20·60·120·250일 추세 방향에 변동성 조절을 곱한 값이며 100 은 최근 5년 중 가장 큰 크기입니다.</p></details>`;
 }
 
 /* ───────── 만기별 예상 범위 · 실적 발표 ───────── */

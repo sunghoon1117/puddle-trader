@@ -26,7 +26,7 @@ const IDB = (() => {
   return { get: k => tx('readonly', s => s.get(k), k), set: (k, v) => { mem[k] = v; return tx('readwrite', s => s.put(v, k)); }, keys: () => tx('readonly', s => s.getAllKeys()) };
 })();
 const KEY = 'pt.v2';
-const DEF = () => ({ settings: { cashTarget: 20, reserve: 10, tranche: [20, 30, 50], maxPos: 30, maxLev: 40, tp: [30, 60, 100], theme: 'auto', lens: 'C', notify: false, auto: true, fearSrc: 'cnn' }, watch: DEFAULT_WATCH.map(w => ({ ...w })), holdings: [], cash: 0, journal: [], episodes: {}, tkr: {}, ledger: [], alerts: [], alertLog: [], draws: {} });
+const DEF = () => ({ settings: { cashTarget: 20, reserve: 10, tranche: [20, 30, 50], maxPos: 30, maxLev: 40, tp: [30, 60, 100], theme: 'auto', lens: 'C', notify: false, auto: true, fearSrc: 'cnn' }, watch: DEFAULT_WATCH.map(w => ({ ...w })), holdings: [], cash: 0, journal: [], episodes: {}, tkr: {}, ledger: [], alerts: [], alertLog: [], draws: {}, refs: [], tla: [], tlSeen: {} });
 function restoreBackup(j) {   // 백업 복원: 아는 항목만 형식·범위를 확인해 새로 만든다(조작·구버전 백업 방어). 글자는 화면에 낼 때 esc 처리
   const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x), obj = x => isObj(x) ? x : {}, arr = x => Array.isArray(x) ? x.filter(isObj) : [];
   if (!isObj(j)) throw new Error('형식');
@@ -49,6 +49,9 @@ function restoreBackup(j) {   // 백업 복원: 아는 항목만 형식·범위�
   for (const [k, v] of Object.entries(obj(j.tkr))) { if (cleanSym(k) !== k || !isObj(v)) continue; const fv = obj(v.fv); o.tkr[k] = { resolve: !!v.resolve, bad: !!v.bad, ...(+fv.cf > 0 && +fv.cf < 1e12 ? { fv: { cf: +fv.cf, g: num0(fv.g, .05, -1, 2), mult: num0(fv.mult, 18, 0, 200), r: num0(fv.r, .1, 0, 1) } } : {}) }; }
   const okP = p => +p > 0 && +p < 1e12;
   for (const [k, v] of Object.entries(obj(j.draws))) { if (cleanSym(k) !== k) continue; const list = arr(v).map(q => q.t === 'h' && okP(q.p) ? { t: 'h', p: +q.p } : q.t === 'line' && isDate(q.d1) && isDate(q.d2) && q.d1 < q.d2 && okP(q.p1) && okP(q.p2) ? { t: 'line', d1: q.d1, p1: +q.p1, d2: q.d2, p2: +q.p2 } : null).filter(Boolean).slice(-20); if (list.length) o.draws[k] = list; }
+  o.refs = arr(j.refs).filter(r => cleanSym(r.sym) && isDate(r.d) && +r.p > 0 && +r.p < 1e9 && RF_OK.includes(r.k)).slice(-300).map((r, i) => ({ id: +r.id || Date.now() + i, sym: cleanSym(r.sym), d: r.d, k: r.k, p: +r.p, n: txt(r.n, 60) }));
+  o.tla = (Array.isArray(j.tla) ? j.tla : []).map(s => cleanSym(String(s))).filter(Boolean).slice(0, 40);
+  for (const [k, v] of Object.entries(obj(j.tlSeen))) if (cleanSym(k) === k) o.tlSeen[k] = txt(v, 120);
   if (obj(j.mig).kr) o.mig = { kr: 1 };
   curSym = null; for (const k in LIVE) delete LIVE[k]; for (const k in FEAT) delete FEAT[k];
   return o;
@@ -368,14 +371,15 @@ function vStock() {
   const levNote = w.lev > 1 ? `<div class="note small" style="margin-top:10px"><b>${w.lev}배 레버리지 상품</b>: 하루 단위로 지수의 ${w.lev}배를 따라가도록 설계되어 있어, 변동성이 큰 장세에서는 장기 보유 시 지수보다 크게 못 따라갈 수 있고 하락장에서는 원금 대부분을 잃을 수 있습니다. 단기 참고용입니다.</div>` : '';
   const krNote = isKR(w.sym) ? `<div class="note small" style="margin-top:10px">한국 종목은 <b>미국 시장 지표(VIX·공포지수·섹터)</b>로 계산한 점수이며, 한국 시장 기준의 과거 검증은 아직 없습니다. 시세는 원화(₩)이고 장중에는 약 10초~5분 간격으로 갱신됩니다.</div>` : '';
   const ev = E.events(Fx, lv.sc[L], L, prm.thr[L], {}), sm = ev.length ? E.summarize(ev, { [w.sym]: Fx }) : null;
-  const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; if (ta) ta.long = TA.longLines(bars); loadTaCheck();
+  const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; if (ta) ta.long = TA.longLines(bars); loadTaCheck(); loadCal();
   h += `<div class="card"><div class="row"><div><h2 style="margin:0">${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><span class="sp"></span><div class="right"><div style="font-size:1.55rem;font-weight:800">${fmtPx(w.sym, lv.price)}</div><div class="small ${cls(Fx.B.dd[i])}">52주 고점 대비 ${F.pct(Fx.B.dd[i])}</div></div></div>
   <div class="rec ${p.kind}"><div class="t">${esc(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div>${krNote}${levNote}</div>
   ${signalCard(w.sym)}
   ${ddCard(w.sym)}
   ${posCard(w.sym)}
   ${chartCard(w.sym, bars, ta)}
-  ${taCard(w.sym, bars, ta)}`;
+  ${taCard(w.sym, bars, ta)}
+  ${refCard(w.sym, bars, ta)}`;
   if (sm) h += `<div class="card"><h2>이 종목의 과거 신호 성과</h2><dl class="kv"><dt>신호 횟수</dt><dd>${sm.n}회 (${esc(Fx.d[E.START])} ~)</dd><dt>60일 후 상승 확률</dt><dd>${F.p0(sm.h[60].win)} <span class="muted small">(아무 날 ${F.p0(sm.h[60].baseWin)})</span></dd><dt>60일 평균 수익</dt><dd>${F.pct(sm.h[60].mean)} <span class="muted small">(아무 날 ${F.pct(sm.h[60].baseMean)})</span></dd><dt>120일 후 상승 확률</dt><dd>${F.p0(sm.h[120].win)}</dd><dt>신호 후 60일 내 최대 낙폭(중앙값)</dt><dd class="neg">${F.pct(sm.mae)}</dd></dl><p class="small muted">상승 종목 위주의 과거 구간이라 실제보다 좋게 나올 수 있습니다. 전체 검증은 설정의 ‘신호 검증 요약’.</p></div>`;
   h += `
   ${valCard(w.sym)}
@@ -384,14 +388,14 @@ function vStock() {
   <details class="card">
   <summary class="b sumh">종목 설정</summary><div class="form"><label class="f">레버리지 배율<select id="sLev">${[1, 2, 3].map(x => `<option ${x === w.lev ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">시장 베타<input id="sBeta" inputmode="decimal" value="${w.beta ?? 1}"></label><label class="f">유형<select id="sType"><option value="etf" ${w.type === 'etf' ? 'selected' : ''}>ETF</option><option value="stock" ${w.type === 'stock' ? 'selected' : ''}>개별주</option></select></label></div><div class="row" style="margin-top:10px"><button class="btn sm" id="sSave">저장</button><span class="sp"></span><button class="btn sm danger" id="delSym">삭제</button></div></details>`;
   el.innerHTML = h;
-  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '이 종목의 과거', '가격 알림', '거물·내부자', '종목 설정']);
+  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '영상 비교 기록', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '이 종목의 과거', '가격 알림', '거물·내부자', '종목 설정']);
   drawChart(w.sym, bars, ta, ev.map(e => ({ d: Fx.d[e.i + 1], k: e.k })));
 }
 /* ───────── 캔들 차트 · 기술적 분석(선 긋기 규칙은 ta.js) ───────── */
 const OHLC = {}, OHLC_AT = {}; let TACHECK = null, taAt = 0;
-const LAY = { ma20: true, ma50: true, ma120: true, ma200: true, bb: false, tl: true, lt: false, sr: true, pat: true, cross: true, gap: false, sig: true };
-const LAY_NAMES = [['ma20', '20일'], ['ma50', '50일'], ['ma120', '120일'], ['ma200', '200일'], ['bb', '볼린저'], ['cross', '골든·데드'], ['tl', '추세선'], ['lt', '장기선'], ['sr', '지지·저항'], ['pat', '패턴'], ['gap', '갭'], ['sig', '과거 신호']];
-const SUBS = [['vol', '거래량'], ['rsi', 'RSI'], ['macd', 'MACD'], ['cci', 'CCI'], ['mfi', 'MFI'], ['tsi', 'TSI']]; let SUB = 'vol';
+const LAY = { ma20: true, ma50: true, ma120: true, ma200: true, bb: false, tl: true, lt: false, sr: true, pat: true, cross: true, gap: false, sig: true, ev: true };
+const LAY_NAMES = [['ma20', '20일'], ['ma50', '50일'], ['ma120', '120일'], ['ma200', '200일'], ['bb', '볼린저'], ['cross', '골든·데드'], ['tl', '추세선'], ['lt', '장기선'], ['sr', '지지·저항'], ['pat', '패턴'], ['gap', '갭'], ['sig', '과거 신호'], ['ev', '일정']];
+const SUBS = [['vol', '거래량'], ['rsi', 'RSI'], ['macd', 'MACD'], ['cci', 'CCI'], ['mfi', 'MFI'], ['tsi', 'TSI'], ['rs', '상대강도']]; let SUB = 'vol';
 const IND = new WeakMap();   // 봉 자료별 보조지표(다시 그릴 때 재계산하지 않게)
 function indicators(b) { let m = IND.get(b); if (!m) { m = { ma: Object.fromEntries(TA.MAS.map(n => [n, TA.sma(b.c, n)])), bb: TA.bollinger(b.c), rsi: TA.rsiAll(b.c), macd: TA.macdAll(b.c), cci: TA.cci(b), mfi: b.v.length ? TA.mfi(b) : [], tsi: TA.tsi(b.c), cross: TA.crosses(b.c) }; IND.set(b, m); } return m; }
 const MA_COL = { 20: '#d97706', 50: '#db2777', 120: '#65a30d', 200: '#0891b2' }, UPLINE = '#7c3aed', SRLINE = '#ea580c', PATLINE = '#0d9488', LTLINE = '#a16207', BBLINE = '#64748b';
@@ -406,6 +410,7 @@ async function loadOHLC(sym, force) {
   let got = null; for (const u of routes) { try { got = parseBars(await jget(u, 15000)); break; } catch (x) { } }
   if (got) { OHLC[sym] = got; IDB.set('ohlc:' + sym, got); }
   else { if (!OHLC[sym]) { try { const v = await IDB.get('ohlc:' + sym); if (v) OHLC[sym] = v; } catch (x) { } } OHLC_AT[sym] = now - (routes.length ? 14 : 15) * 60e3; }   // 실패하면 1분 뒤(주소를 아직 못 읽었으면 바로) 다시
+  if (got && (S.tla || []).includes(sym)) checkTL();
   if (view === 'stock' && curSym === sym && (got || OHLC[sym])) softRender();
 }
 // 캔들 자료 + 최신 시세의 마지막 값 반영. 캔들이 없으면 종가선(line)만
@@ -427,7 +432,7 @@ function chartCard(sym, b, A) {
   <div class="small muted chl">아래 칸</div><div class="chips">${SUBS.map(([k, n]) => chip('data-sub', k, SUB === k, n)).join('')}</div>
   <div class="small muted chl">차트에 표시</div><div class="chips">${LAY_NAMES.map(([k, n]) => chip('data-lay', k, LAY[k], (MA_COL[k.slice(2)] && k.startsWith('ma') ? `<i class="dot" style="background:${MA_COL[k.slice(2)]}"></i>` : '') + n)).join('')}</div>
   <div class="small muted chl">확대·선 긋기</div><div class="chips">${act('data-chz', 'in', '＋ 확대')}${act('data-chz', 'out', '－ 축소')}${act('data-chz', 'now', '최신으로')}${chip('data-draw', 'line', DRAW === 'line', '✎ 추세선')}${chip('data-draw', 'h', DRAW === 'h', '✎ 수평선')}${act('data-draw', 'undo', '되돌리기', !mine)}${act('data-draw', 'clear', `내 선 지우기${mine ? ' (' + mine + ')' : ''}`, !mine)}</div>
-  ${b && b.line ? '<p class="small muted" style="margin:6px 0 0">캔들 자료를 받는 중이거나 받지 못해 종가선만 표시합니다. 선 분석은 캔들 자료가 있어야 합니다.</p>' : A ? `<div class="ta-leg small muted"><span><i style="border-color:var(--info)"></i>저항 추세선</span><span><i style="border-color:${UPLINE}"></i>지지 추세선</span><span><i style="border-color:${LTLINE};border-top-width:3px"></i>장기선</span><span><i style="border-color:${SRLINE};border-top-style:dashed"></i>지지·저항</span><span><i style="border-color:${PATLINE}"></i>패턴</span><span><i style="border-color:var(--ink);border-top-width:3px"></i>내 선</span><span>● 골든(위)·데드(아래)</span><span>▲ 과거 매수 신호</span></div>` : ''}</div>`;
+  ${b && b.line ? '<p class="small muted" style="margin:6px 0 0">캔들 자료를 받는 중이거나 받지 못해 종가선만 표시합니다. 선 분석은 캔들 자료가 있어야 합니다.</p>' : A ? `<div class="ta-leg small muted"><span><i style="border-color:var(--info)"></i>저항 추세선</span><span><i style="border-color:${UPLINE}"></i>지지 추세선</span><span><i style="border-color:${LTLINE};border-top-width:3px"></i>장기선</span><span><i style="border-color:${SRLINE};border-top-style:dashed"></i>지지·저항</span><span><i style="border-color:${PATLINE}"></i>패턴</span><span><i style="border-color:var(--ink);border-top-width:3px"></i>내 선</span><span>● 골든(위)·데드(아래)</span><span>▲ 과거 매수 신호</span><span>┆ 일정(FOMC·CPI·고용·실적)</span></div>` : ''}</div>`;
 }
 // 과거 확인 결과 한 줄(data/ta_check.json): 같은 규칙의 사건 뒤 오른 비율을 '아무 날'과 비교
 function taHistory(kind, label) {
@@ -498,7 +503,7 @@ function drawChart(sym, b, A, ev) {
   const two = () => { const [p, q] = [...PTRS.values()]; return { d: Math.max(10, Math.hypot(p.x - q.x, p.y - q.y)), x: (p.x + q.x) / 2 }; };
   const showBar = i => {
     hover = i; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i), I = indicators(b), n1 = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
-    const sub = SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'cci' ? ' · CCI ' + n1(I.cci[i]) : SUB === 'mfi' ? ' · MFI ' + n1(I.mfi[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : SUB === 'tsi' ? ` · TSI ${n1(I.tsi.line[i], 1)} / ${n1(I.tsi.sig[i], 1)}` : '';
+    const sub = SUB === 'rs' ? (() => { const q = rsLine(sym, b, g().s0, g().end); return q && q.v[i] != null ? ' · ' + q.n + ' ' + q.v[i].toFixed(1) : ''; })() : SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'cci' ? ' · CCI ' + n1(I.cci[i]) : SUB === 'mfi' ? ' · MFI ' + n1(I.mfi[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : SUB === 'tsi' ? ` · TSI ${n1(I.tsi.line[i], 1)} / ${n1(I.tsi.sig[i], 1)}` : '';
     $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + sub + (k ? ` · ${k}차 신호일` : ''); paintChart();
   };
   const tap = p => {
@@ -580,6 +585,11 @@ function paintChart() {
     if (x.i < s0 || x.i > end || (x.f === 20 && take > 300) || (take > 1300)) continue; const y = Y(I.ma[x.s][x.i]), r = x.f === 50 ? 6 : 4; g.fillStyle = x.golden ? good : bad; g.strokeStyle = col('--card'); g.lineWidth = 1.5; dot(X(x.i), y, r); g.fill(); g.stroke();
     if (x.f === 50) words(x.golden ? '골든' : '데드', X(x.i), y + (x.golden ? -10 : 18), x.golden ? good : bad);
   }
+  if (LAY.ev) { const used = []; for (const q of chartEvents(sym)) {
+    let x; if (q.d <= b.d[n - 1]) { const i = idxOf(q.d); if (i == null || i < s0 || i > end) continue; x = X(i); }
+    else if (end === n - 1) { let off = 0; for (let t = Date.parse(b.d[n - 1]); t < Date.parse(q.d) && off <= extra;) { t += 864e5; const w = new Date(t).getUTCDay(); if (w !== 0 && w !== 6) off++; } if (off > extra) continue; x = X(n - 1 + off); } else continue;
+    const lv = used.filter(u => Math.abs(u - x) < 34).length; used.push(x); g.strokeStyle = col('--warn'); g.lineWidth = 1; seg(x, pt, x, pt + ph, [2, 3]); words(q.t, x, pt + 10 + lv * 11, col('--warn'));
+  } }
   if (near && LAY.pat) A.patterns.forEach(P => {
     const last = P.pts[P.pts.length - 1]; if (P.pts[0] > end || last < s0) return; g.strokeStyle = PATLINE; g.lineWidth = 2;
     g.beginPath(); P.pts.forEach((i, k) => { k ? g.lineTo(X(i), Y(P.prices[k])) : g.moveTo(X(i), Y(P.prices[k])); }); g.stroke();
@@ -596,7 +606,7 @@ function paintChart() {
   g.restore();
   if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; g.fillStyle = mut; g.fillText('거래량', pl + 2, pt + ph + 12); }
   else if (sub) {   // 보조지표 칸: 선 1~2개, 기준선, 막대(MACD)
-    const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, mfi: { a: [I.mfi], lv: [20, 80], lo: 0, hi: 100, n: 'MFI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(20)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, tsi: { a: [I.tsi.line, I.tsi.sig], lv: [0], n: 'TSI(25,13,7)' } }[sub];
+    const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, mfi: { a: [I.mfi], lv: [20, 80], lo: 0, hi: 100, n: 'MFI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(20)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, tsi: { a: [I.tsi.line, I.tsi.sig], lv: [0], n: 'TSI(25,13,7)' }, rs: (q => ({ a: [q ? q.v : []], lv: [100], n: q ? q.n : '상대강도(기준 지수 자료 없음)' }))(sub === 'rs' ? rsLine(sym, b, s0, end) : null) }[sub];
     let mn = spec.lo, mx = spec.hi; if (mn == null) { mn = Math.min(...spec.lv); mx = Math.max(...spec.lv); for (let i = s0; i <= end; i++) for (const a of spec.a.concat(spec.bar ? [spec.bar] : [])) if (a[i] != null) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); } if (mn === mx) mx = mn + 1; }
     const Z = v => top + (1 - (v - mn) / (mx - mn)) * hh; g.strokeStyle = col('--line'); g.lineWidth = 1; seg(pl, top - 3, W - pr, top - 3);
     for (const v of spec.lv) { g.strokeStyle = mut; g.globalAlpha = .6; seg(pl, Z(v), W - pr, Z(v), [3, 3]); g.globalAlpha = 1; g.fillStyle = mut; g.fillText(String(v), W - pr + 4, Z(v) + 4); }
@@ -632,6 +642,7 @@ function vAcct() {
   } else notes.push(['', '현금과 보유를 입력하면 점검 결과가 표시됩니다.']);
   h += notes.map(([k, t]) => `<div class="row small" style="padding:5px 0"><span class="pill ${k || 'mut'}">${k === 'bad' ? '위험' : k === 'warn' ? '주의' : k === 'good' ? '양호' : '안내'}</span><span style="flex:1">${esc(t)}</span></div>`).join('');
   h += `</div></div>`;
+  h += riskCard(P);
   h += tradeLog();
   $('#v-acct').innerHTML = h;
 }
@@ -808,7 +819,7 @@ function macroRows() {
   }).join('');
   return out;
 }
-async function loadCal(force) { if (!force && CAL && Date.now() - calAt < 6 * 36e5) return; try { CAL = await jget('data/calendar.json?t=' + Math.floor(Date.now() / 6e5), 8000, { cache: 'no-store' }); calAt = Date.now(); IDB.set('cal', CAL); if (view === 'market') softRender(); } catch (e) { } }
+async function loadCal(force) { if (!force && CAL && Date.now() - calAt < 6 * 36e5) return; try { CAL = await jget('data/calendar.json?t=' + Math.floor(Date.now() / 6e5), 8000, { cache: 'no-store' }); calAt = Date.now(); IDB.set('cal', CAL); if (view === 'market' || view === 'stock') softRender(); } catch (e) { } }
 function calCard() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), end = new Date(Date.now() + 14 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
   const ev = (CAL && CAL.events || []).filter(e => e.d >= today && e.d <= end);
@@ -817,6 +828,7 @@ function calCard() {
 
 /* ───────── 가격 알림 (앱이 열려 있거나 백그라운드일 때 확인 — 브라우저 정책상 완전히 종료되면 불가) ───────── */
 function checkAlerts() {
+  checkTL();
   if (!S.alerts || !S.alerts.length) return; let ch = false;
   for (const a of S.alerts) {
     if (!a.on) continue; const p = priceOf(a.sym); if (p == null) continue;
@@ -831,7 +843,105 @@ function alertCard(sym) {
   const list = (S.alerts || []).filter(a => a.sym === sym), p = priceOf(sym);
   return `<div class="card"><h2>가격 알림</h2>${list.length ? list.map(a => `<div class="row small" style="padding:4px 0"><span style="flex:1">${a.dir === 'above' ? '≥' : '≤'} <b>${fmtPx(sym, a.price)}</b> ${a.on ? pill('감시 중', 'good') : pill('도달 ' + new Date(a.hit.t).toLocaleDateString('ko-KR'), 'mut')}</span><button class="btn sm danger" data-aldel="${esc(a.id)}" aria-label="삭제">✕</button></div>`).join('') : '<p class="muted small" style="margin:0 0 6px">목표가를 정해 두면 도달 시 알려줍니다.</p>'}
   <div class="form" style="margin-top:8px"><label class="f">조건<select id="alDir"><option value="above">이상(상승 돌파)</option><option value="below">이하(하락 도달)</option></select></label><label class="f">목표가 (${isKR(sym) ? '₩' : '$'})<input id="alPx" inputmode="decimal" placeholder="${p != null ? (isKR(sym) ? Math.round(p) : p.toFixed(2)) : ''}"></label></div><button class="btn sm pri" id="alAdd" style="margin-top:8px">알림 추가</button>
+  <div class="row" style="margin-top:12px"><button class="chip" data-tla="${esc(sym)}" aria-pressed="${(S.tla || []).includes(sym)}">추세선 돌파·이탈 알림 ${(S.tla || []).includes(sym) ? '켜짐' : '꺼짐'}</button></div><p class="small muted" style="margin:6px 0 0">차트의 자동 추세선(내려오는 저항선·올라가는 지지선)이 새로 깨지면 알립니다. 켠 시점에 이미 깨져 있던 선은 알리지 않습니다. 선은 규칙으로 긋는 것이라 돌파가 곧 상승을 뜻하지는 않습니다.</p>
   <p class="small muted" style="margin:8px 0 0">앱을 열어 두었거나 백그라운드에 있을 때 장중 10초~수 분 간격으로 확인합니다. 앱을 완전히 종료하면 알림을 받을 수 없습니다(브라우저 정책).</p></div>`;
+}
+
+/* ───────── 차트 일정 표시 · 상대강도 · 추세선 알림 · 영상 비교 기록 · 위험 합계 ───────── */
+// 차트에 세로선으로 표시할 일정: FOMC·물가·고용(공식 일정, 미국 동부시간 날짜)과 이 종목의 실적 발표
+function chartEvents(sym) {
+  const out = [], tag = t => /FOMC/.test(t) ? 'FOMC' : /소비자물가|CPI/.test(t) ? 'CPI' : /고용보고서/.test(t) ? '고용' : null;
+  for (const e of (CAL && CAL.events) || []) { const t = tag(String(e.title || '')); if (t && /^\d{4}-\d\d-\d\d/.test(e.et || e.d || '')) out.push({ d: String(e.et || e.d).slice(0, 10), t }); }
+  const d = POS[posFile(sym)], er = d && d.earn;
+  if (er) { for (const p of er.past || []) if (p.d) out.push({ d: p.d, t: '실적' }); if (er.next && er.next.d) out.push({ d: er.next.d, t: '실적' }); }
+  return out.filter(x => /^\d{4}-\d\d-\d\d$/.test(x.d)).sort((a, b) => a.d.localeCompare(b.d));
+}
+// 상대강도: 이 종목 ÷ 기준 지수(나스닥100 ETF, QQQ 자신은 S&P500 ETF, 한국 종목은 KOSPI). 보이는 구간의 첫 값을 100 으로
+function rsLine(sym, b, s0, end) {
+  const ref = isKR(sym) ? '^KS11' : sym === 'QQQ' ? 'SPY' : 'QQQ', R = PX[ref]; if (!R || R.c.length < 30) return null;
+  const v = new Array(b.c.length).fill(null); let j = 0, last = null;
+  for (let i = 0; i < b.c.length; i++) { while (j < R.d.length && R.d[j] <= b.d[i]) { last = R.c[j]; j++; } v[i] = last > 0 ? b.c[i] / last : null; }
+  let base = null; for (let i = s0; i <= end; i++) if (v[i] != null) { base = v[i]; break; } if (!base) return null;
+  return { v: v.map(x => x == null ? null : x / base * 100), n: '상대강도 vs ' + (ref === '^KS11' ? 'KOSPI' : ref) };
+}
+// 추세선 돌파·이탈 알림: 차트의 자동 추세선이 새로 깨지면 한 번만 알린다(켠 직후 이미 깨져 있던 선은 알리지 않음)
+function checkTL() {
+  const list = S.tla || []; if (!list.length) return; let ch = false;
+  for (const sym of list) {
+    if (!OHLC[sym]) { loadOHLC(sym); continue; }
+    const b = chartBars(sym); if (!b || b.line || b.c.length < 300) continue;
+    const key = b.d.at(-1) + '|' + b.c.at(-1); if (TLAT[sym] === key) continue; TLAT[sym] = key;
+    const A = TA.analyze(b), seen = (S.tlSeen ||= {}), first = seen[sym] === undefined; if (first) { seen[sym] = ''; ch = true; }
+    for (const [L, word] of [[A.down, '저항 추세선 돌파'], [A.up, '지지 추세선 이탈']]) {
+      if (!L || L.brk == null || b.c.length - 1 - L.brk > TA.FRESH) continue;
+      const k = word[0] + b.d[L.brk] + ';'; if (seen[sym].includes(k)) continue; seen[sym] = (seen[sym] + k).slice(-120); ch = true;
+      if (!first) { const w = S.watch.find(x => x.sym === sym), msg = `${dispName(w) || sym} ${word} (${b.d[L.brk].slice(5)}) — 종가 ${fmtPx(sym, b.c.at(-1))}`; (S.alertLog ||= []).unshift({ t: Date.now(), msg }); S.alertLog = S.alertLog.slice(0, 30); notify('추세선 알림', msg); setStatus('알림: ' + msg); }
+    }
+  }
+  if (ch) save();
+}
+const TLAT = {};
+
+/* 영상 비교 기록: 내가 영상·글에서 본 가격대를 적어 두고, 앱의 선과 이후 실제 가격에 견준다(출처 이름은 적지 않는다) */
+const RF_KINDS = [['support', '지지'], ['resist', '저항'], ['target', '목표'], ['wall', '옵션 벽'], ['ma', '이동평균']], RF_OK = RF_KINDS.map(x => x[0]);
+const rfName = k => (RF_KINDS.find(x => x[0] === k) || [k, k])[1];
+function rfNear(sym, r, b, A) {
+  if (!A || !b || b.line) return null; const I = indicators(b), L = b.c.length - 1, c = [];
+  for (const n of TA.MAS) if (I.ma[n][L]) c.push([n + '일선', I.ma[n][L]]);
+  if (r.k !== 'ma') { if (I.bb.up[L]) c.push(['볼린저 위', I.bb.up[L]], ['볼린저 아래', I.bb.dn[L]]);
+    const up = r.k === 'support' || (r.k === 'wall' && r.p < b.c[L]);
+    if (r.k === 'wall') { const d = POS[posFile(sym)], w = d && d.opt && d.opt.walls; if (w) for (const [k] of (w.call || []).slice(0, 3)) c.push(['앱 콜 벽', k]); if (w) for (const [k] of (w.put || []).slice(0, 3)) c.push(['앱 풋 벽', k]); }
+    else { for (const q of up ? A.levels.sup : A.levels.res) c.push(['앱 ' + (up ? '지지' : '저항') + ' 가격대', q.p]); const T = up ? A.up : A.down; if (T) c.push([up ? '지지 추세선' : '저항 추세선', T.now]); const LT = A.long && (up ? A.long.up : A.long.down); if (LT) c.push(['장기선', LT.now]); } }
+  const best = c.map(([n, p]) => ({ n, p, diff: p / r.p - 1 })).sort((x, y) => Math.abs(x.diff) - Math.abs(y.diff))[0]; return best || null;
+}
+function rfResult(sym, r) {
+  const p = PX[sym]; if (!p || r.k === 'ma') return null; let j = -1; for (let i = p.d.length - 1; i >= 0; i--) if (p.d[i] <= r.d) { j = i; break; } if (j < 0) return null;
+  const after = p.c.slice(j + 1); if (!after.length) return { s: '결과 대기', t: 'mut' }; const base = p.c[j], mn = Math.min(...after), mx = Math.max(...after), under = r.k === 'support' || (r.k === 'wall' && r.p < base);
+  if (r.k === 'target') { const up = r.p > base, hit = up ? mx >= r.p : mn <= r.p; return { s: hit ? '도달' : '미도달', t: hit ? 'good' : 'mut' }; }
+  if (under) return mn < r.p * .99 ? { s: '이탈(종가)', t: 'bad' } : mn <= r.p * 1.02 ? { s: '닿고 지킴', t: 'good' } : { s: '닿지 않음', t: 'mut' };
+  return mx >= r.p * 1.01 ? { s: '돌파(종가)', t: 'good' } : mx >= r.p * .98 ? { s: '닿고 밀림', t: 'bad' } : { s: '닿지 않음', t: 'mut' };
+}
+function refCard(sym, b, A) {
+  const mine = (S.refs || []).filter(r => r.sym === sym).slice().sort((x, y) => y.d.localeCompare(x.d)), today = new Date().toISOString().slice(0, 10), cur = priceOf(sym);
+  const all = (S.refs || []).map(r => [r, rfResult(r.sym, r)]).filter(([r, x]) => x && x.s !== '결과 대기' && x.s !== '닿지 않음'), kept = all.filter(([r, x]) => x.t === 'good').length;
+  const rows = mine.map(r => { const x = rfResult(sym, r), n = rfNear(sym, r, b, A);
+    return `<div class="ta-row"><div class="row"><b>${esc(rfName(r.k))} ${fmtPx(sym, r.p)}</b><span class="small muted">${esc(r.d)}</span><span class="sp"></span>${x ? pill(x.s, x.t) : ''}<button class="btn sm danger" data-rfdel="${esc(r.id)}" aria-label="삭제">✕</button></div><p class="small" style="margin:2px 0 0">${cur != null ? `지금 가격 대비 ${F.pct(r.p / cur - 1)}` : ''}${n ? ` · 앱의 가장 가까운 선: ${esc(n.n)} <b>${fmtPx(sym, n.p)}</b> (${F.pct(n.diff)})` : ''}${r.n ? `<br><span class="muted">${esc(r.n)}</span>` : ''}</p></div>`; }).join('');
+  return `<div class="card"><h2>영상 비교 기록 <span class="muted small">내가 본 가격대 · 앱·실제 결과와 비교 · 이 기기에만 저장</span></h2>${rows || '<p class="muted small" style="margin:0 0 8px">영상·글에서 본 지지·저항·목표가를 적어 두면 앱의 선과 얼마나 다른지, 이후 실제로 어땠는지 보여 줍니다.</p>'}
+  ${all.length >= 3 ? `<p class="small muted" style="margin:6px 0">내 기록 전체: 결과가 난 ${all.length}건 중 기대대로 된 것(지지 유지·저항 돌파·목표 도달) ${kept}건${all.length < 20 ? ' — 건수가 적어 판단하기 어렵습니다' : ''}.</p>` : ''}
+  <div class="form"><label class="f">종류<select id="rfKind">${RF_KINDS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="f">가격 (${isKR(sym) ? '₩' : '$'})<input id="rfPx" inputmode="decimal"></label><label class="f">본 날짜<input id="rfDate" type="date" value="${today}" max="${today}"></label><label class="f">메모(출처 이름 없이)<input id="rfNote" maxlength="60"></label></div><button class="btn sm pri" id="rfAdd" style="margin-top:8px">기록 추가</button>
+  <details style="margin-top:10px"><summary class="small b" style="cursor:pointer">여러 줄 붙여넣기</summary><p class="small muted" style="margin:6px 0">한 줄에 하나: <b>티커 종류 가격 메모</b> (종류: 지지·저항·목표·벽·이평, 날짜 2026-12-01 형태를 넣으면 그 날짜). 티커를 생략하면 지금 종목입니다.</p><textarea id="rfBulk" placeholder="NVDA 저항 170 12/18 콜 벽"></textarea><button class="btn sm" id="rfImp" style="margin-top:6px">붙여넣기 적용</button></details></div>`;
+}
+function addRef() {
+  const p = num($('#rfPx').value), d = $('#rfDate').value, k = $('#rfKind').value; if (!(p > 0) || !RF_OK.includes(k) || !/^\d{4}-\d\d-\d\d$/.test(d)) return alert('종류·가격·날짜를 확인하세요.');
+  (S.refs ||= []).push({ id: Date.now(), sym: curSym, d, k, p, n: String($('#rfNote').value || '').slice(0, 60) }); S.refs = S.refs.slice(-300); save(); render();
+}
+function importRefs() {
+  const kinds = { 지지: 'support', 저항: 'resist', 목표: 'target', 벽: 'wall', 옵션: 'wall', 이평: 'ma', 이동평균: 'ma' }, today = new Date().toISOString().slice(0, 10); let n = 0;
+  for (const ln of String($('#rfBulk').value || '').split(/\r?\n/).slice(0, 100)) {
+    const tk = ln.trim().split(/[\s,]+/).filter(Boolean); if (tk.length < 2) continue; let sym = curSym, i = 0; if (!kinds[tk[0]]) { sym = cleanSym(tk[0].toUpperCase()); i = 1; } const k = kinds[tk[i]], p = num(tk[i + 1]); if (!sym || !k || !(p > 0)) continue;
+    const rest = tk.slice(i + 2), di = rest.findIndex(x => /^\d{4}-\d\d-\d\d$/.test(x)), d = di >= 0 ? rest.splice(di, 1)[0] : today; if (d > today) continue;
+    (S.refs ||= []).push({ id: Date.now() + n, sym, d, k, p, n: rest.join(' ').slice(0, 60) }); n++;
+  }
+  if (!n) return alert('읽을 수 있는 줄이 없습니다. 예) NVDA 저항 170 메모'); S.refs = S.refs.slice(-300); save(); render();
+}
+
+/* 위험 합계: 지금 비중을 최근 1년 동안 그대로 들고 있었다면(과거 가격 기준, 미래를 말하지 않음) + 베타·배율 단순 가정 */
+function riskStats(P) {
+  const rows = P.rows.filter(r => PX[r.sym] && PX[r.sym].c.length > 80 && r.val > 0); if (!rows.length) return null;
+  const maps = rows.map(r => { const p = PX[r.sym], m = new Map(); for (let i = 1; i < p.c.length; i++) if (p.c[i - 1] > 0) m.set(p.d[i], p.c[i] / p.c[i - 1] - 1); return m; });
+  const dates = [...maps[0].keys()].filter(d => maps.every(m => m.has(d))).slice(-252); if (dates.length < 60) return null;
+  const ret = dates.map(d => rows.reduce((a, r, i) => a + r.val / P.eq * maps[i].get(d), 0)), sd = Math.sqrt(ret.reduce((a, x) => a + x * x, 0) / ret.length - (ret.reduce((a, x) => a + x, 0) / ret.length) ** 2), s = ret.slice().sort((a, b) => a - b);
+  let v = 1, pk = 1, dd = 0; for (const x of ret) { v *= 1 + x; pk = Math.max(pk, v); dd = Math.min(dd, v / pk - 1); }
+  return { n: dates.length, from: dates[0], covered: rows.reduce((a, r) => a + r.val, 0) / P.eq, sd, worst: s[0], p5: s[Math.floor(s.length * .05)], dd };
+}
+function riskCard(P) {
+  if (!P.eq || !P.rows.length) return '';
+  const expo = P.rows.reduce((a, r) => a + r.val * r.L, 0) / P.eq, beta = P.rows.reduce((a, r) => a + r.val * r.L * r.beta, 0) / P.eq, top = P.rows.slice().sort((a, b) => b.wt - a.wt), t3 = top.slice(0, 3).reduce((a, r) => a + r.wt, 0);
+  let sw = 0, sd = 0; for (const r of P.rows) { const e = FEAT[r.sym]; if (e) { sd += r.val * e.F.B.dd[e.F.n - 1]; sw += r.val; } }
+  const R = riskStats(P), m = x => F.usd(P.eq * beta * x), pc1 = x => (x * 100).toFixed(1) + '%';
+  return `<div class="card" style="margin-top:12px"><h2>위험 합계 <span class="muted small">과거 가격으로 본 참고값</span></h2><dl class="kv"><dt>레버리지 반영 노출(총자산 대비)</dt><dd>${F.p0(expo)}</dd><dt>시장 −10% 가정 손실</dt><dd class="neg">−${m(.1)} <span class="small muted">(${F.p0(beta * .1)})</span></dd><dt>시장 −20% 가정 손실</dt><dd class="neg">−${m(.2)} <span class="small muted">(${F.p0(beta * .2)})</span></dd><dt>가장 큰 종목 · 상위 3개 비중</dt><dd>${esc(top[0].sym)} ${F.p0(top[0].wt)} · ${F.p0(t3)}</dd>${sw ? `<dt>보유 종목의 52주 고점 대비(평가액 가중)</dt><dd>${F.pct(sd / sw)}</dd>` : ''}</dl>
+  ${R ? `<h3>지금 비중을 최근 ${R.n}거래일 그대로 들고 있었다면 <span class="muted small">${esc(R.from)}~ · 총자산 중 주식 ${F.p0(R.covered)}, 나머지 현금은 변동 없음으로 계산</span></h3><dl class="kv"><dt>하루 변동(표준편차)</dt><dd>${pc1(R.sd)}</dd><dt>하루 손실이 이보다 컸던 날(하위 5%)</dt><dd class="neg">${pc1(R.p5)}</dd><dt>가장 나빴던 하루</dt><dd class="neg">${pc1(R.worst)}</dd><dt>1년 중 최대 낙폭</dt><dd class="neg">${pc1(R.dd)}</dd></dl>` : '<p class="small muted">시세가 충분한 보유 종목이 없어 과거 변동은 계산하지 못했습니다.</p>'}
+  <p class="small muted" style="margin:8px 0 0">‘시장 −10% 가정’은 종목별 배율×시장 베타(종목 설정값)를 곱한 단순 추정이라 실제 손실과 다릅니다. 과거 1년의 흔들림이 앞으로도 같다는 보장은 없습니다. 투자 권유가 아닙니다.</p></div>`;
 }
 
 /* ───────── 설정 ───────── */
@@ -874,7 +984,7 @@ function vSet() {
   h += `<div class="card"><h2>내 매매 기준</h2><div class="form"><label class="f">목표 현금 비중 %<input id="cCash" inputmode="decimal" value="${st.cashTarget}"></label><label class="f">최소 유지 현금 %<input id="cRes" inputmode="decimal" value="${st.reserve}"></label><label class="f">1차 사용 %<input id="cT1" inputmode="decimal" value="${st.tranche[0]}"></label><label class="f">2차 %<input id="cT2" inputmode="decimal" value="${st.tranche[1]}"></label><label class="f">3차 %<input id="cT3" inputmode="decimal" value="${st.tranche[2]}"></label><label class="f">단일 종목 최대 %<input id="cMaxP" inputmode="decimal" value="${st.maxPos}"></label><label class="f">레버리지 합계 한도 %<input id="cMaxL" inputmode="decimal" value="${st.maxLev}"></label><label class="f">테마<select id="cTheme">${[['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(([v, t]) => `<option value="${v}" ${st.theme === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
   <label class="chk"><input type="checkbox" id="oNotify" ${st.notify ? 'checked' : ''}><span>새 매수 신호 알림 (앱을 열어 둔 동안)</span></label><div class="row"><button class="btn pri" id="cSave">저장</button><button class="btn" id="cReset">기본값</button></div></div>`;
   h += checkCard();
-  h += `<div class="card"><h2>앱 · 백업</h2><dl class="kv"><dt>현재 버전</dt><dd>${esc(APP_V || '확인 중')}</dd></dl><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnUpd">업데이트 확인</button><button class="btn sm" id="btnHard">캐시 비우고 새로고침</button><button class="btn sm" id="bkExp">백업 내보내기</button><button class="btn sm" id="bkImp">백업 불러오기</button>${window.__pwa ? '<button class="btn sm pri" id="pwaInstall">홈 화면에 설치</button>' : ''}<a class="btn sm" href="guide.html" style="text-decoration:none">사용 설명서</a></div><input type="file" id="bkFile" accept=".json" hidden><p class="small muted">보유·기록은 이 기기에만 저장됩니다.</p></div>`;
+  h += `<div class="card"><h2>앱 · 백업</h2><dl class="kv"><dt>현재 버전</dt><dd>${esc(APP_V || '확인 중')}</dd></dl><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnUpd">업데이트 확인</button><button class="btn sm" id="btnHard">캐시 비우고 새로고침</button><button class="btn sm" id="bkExp">백업 내보내기</button><button class="btn sm" id="bkImp">백업 불러오기</button>${window.__pwa ? '<button class="btn sm pri" id="pwaInstall">홈 화면에 설치</button>' : ''}<a class="btn sm" href="guide.html" style="text-decoration:none">사용 설명서</a></div><input type="file" id="bkFile" accept=".json" hidden><p class="small muted">보유·기록은 이 기기에만 저장됩니다(기기 안의 저장 자체는 암호화되지 않습니다). 백업 파일은 내보낼 때 암호로 잠글 수 있습니다.</p></div>`;
   $('#v-set').innerHTML = h;
 }
 
@@ -886,8 +996,17 @@ function render() {
   ({ today: vToday, stock: vStock, market: vMarket, whales: vWhales, acct: vAcct, set: vSet })[view]();
 }
 // 아이폰·아이패드는 홈 화면 앱에서 내려받기가 불편할 수 있어 공유 창(‘파일에 저장’)을 먼저 쓴다
+// 백업 암호화(선택): 암호 → PBKDF2(SHA-256, 25만 회) → AES-GCM. 암호는 어디에도 저장하지 않으며 잊으면 복구할 수 없다
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); }, unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function bkKey(pw, salt) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+async function bkSeal(txt, pw) { const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt), new TextEncoder().encode(txt))); return JSON.stringify({ enc: 1, kdf: 'PBKDF2-SHA256-250000', salt: b64(salt), iv: b64(iv), data: b64(ct) }); }
+async function bkOpen(j, pw) { if (typeof j.salt !== 'string' || typeof j.iv !== 'string' || typeof j.data !== 'string' || j.data.length > 8e6) throw new Error('형식'); const salt = unb64(j.salt), iv = unb64(j.iv); if (salt.length !== 16 || iv.length !== 12) throw new Error('형식'); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt), unb64(j.data)))); }
 async function exportBackup() {
-  const name = 'puddle-trader-backup.json', txt = JSON.stringify(S, null, 1), ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  let name = 'puddle-trader-backup.json', txt = JSON.stringify(S, null, 1); const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (window.crypto && crypto.subtle && confirm('백업 파일을 암호로 잠글까요?\n확인 = 암호를 정해 잠금 · 취소 = 잠그지 않고 저장\n(암호를 잊으면 복구할 수 없습니다)')) {
+    const pw = prompt('백업 암호(8자 이상)'); if (pw === null) return; if (pw.length < 8) return alert('암호는 8자 이상이어야 합니다.');
+    try { txt = await bkSeal(txt, pw); name = 'puddle-trader-backup.enc.json'; } catch (e) { return alert('암호화에 실패했습니다.'); }
+  }
   if (ios && navigator.canShare) { try { const files = [new File([txt], name, { type: 'application/json' })]; if (navigator.canShare({ files })) { await navigator.share({ files }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } }
   dl(name, txt, 'application/json');
 }
@@ -904,6 +1023,8 @@ document.addEventListener('click', async e => {
   if (t.id === 'fresh' || t.id === 'btnSet') { go('set'); return; }
   if (t.dataset.delsym) return removeWatch(t.dataset.delsym);
   if (t.dataset.pexp) { const [k, d] = t.dataset.pexp.split('|'); POS_SEL[k] = d; return render(); } if (t.dataset.ptab) { const [k, d] = t.dataset.ptab.split('|'); OPT_TAB[k] = d; return render(); } if (t.dataset.pzoom) { const [k, d] = t.dataset.pzoom.split('|'); OPT_ZOOM[k] = d; return render(); } if (t.dataset.pcot) { COT_SEL = t.dataset.pcot; return render(); } if (t.dataset.pidx) { IDX_SEL = t.dataset.pidx; return render(); }
+  if (t.dataset.tla) { const l = (S.tla ||= []), k = t.dataset.tla, i = l.indexOf(k); if (i >= 0) { l.splice(i, 1); } else { l.push(k); delete (S.tlSeen ||= {})[k]; if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } save(); checkTL(); return render(); }
+  if (t.dataset.rfdel) { S.refs = (S.refs || []).filter(r => String(r.id) !== t.dataset.rfdel); save(); return render(); }
   if (t.dataset.aldel) { S.alerts = (S.alerts || []).filter(a => String(a.id) !== t.dataset.aldel); save(); return render(); }
   if (t.id === 'alAdd') {
     const px = num($('#alPx').value); if (!(px > 0)) return alert('목표가를 입력하세요.'); (S.alerts ||= []).push({ id: Date.now(), sym: curSym, dir: $('#alDir').value, price: px, on: true }); save();
@@ -933,6 +1054,7 @@ document.addEventListener('click', async e => {
     cashSave: () => { S.cash = num($('#cashIn').value) || 0; save(); closeModal(); render(); },
     cSave: async () => { const s = S.settings; s.cashTarget = num($('#cCash').value) ?? 20; s.reserve = num($('#cRes').value) ?? 10; s.tranche = [num($('#cT1').value) ?? 20, num($('#cT2').value) ?? 30, num($('#cT3').value) ?? 50]; s.maxPos = num($('#cMaxP').value) ?? 30; s.maxLev = num($('#cMaxL').value) ?? 40; s.theme = $('#cTheme').value; s.notify = $('#oNotify').checked; if (s.notify && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); applyTheme(); save(); recompute(); setStatus('저장되었습니다'); setTimeout(() => setStatus(''), 1500); render(); },
     cReset: () => { if (confirm('기준을 기본값으로 되돌릴까요?')) { S.settings = DEF().settings; applyTheme(); save(); render(); } },
+    rfAdd: addRef, rfImp: importRefs,
     bkExp: () => exportBackup(), bkImp: () => { $('#bkFile').value = ''; $('#bkFile').click(); },
     pwaInstall: async () => { const p = window.__pwa; if (p) { p.prompt(); await p.userChoice; window.__pwa = null; render(); } }
   }; A[id]?.();
@@ -940,7 +1062,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   const i = e.target.id;
   if (i === 'oAuto') { S.settings.auto = e.target.checked; save(); render(); }
-  else if (i === 'bkFile') { const f = e.target.files[0]; if (!f) return; if (f.size > 5e6) return alert('백업 파일이 너무 큽니다.'); f.text().then(x => { try { const j = JSON.parse(x); if (!j.settings || !j.watch) throw 0; if (!confirm('현재 기록을 이 백업으로 교체할까요?')) return; S = restoreBackup(j); save(); applyTheme(); recompute(); render(); refresh(false); } catch (er) { alert('올바른 백업 파일이 아닙니다.'); } }); }
+  else if (i === 'bkFile') { const f = e.target.files[0]; if (!f) return; if (f.size > 5e6) return alert('백업 파일이 너무 큽니다.'); f.text().then(async x => { try { let j = JSON.parse(x); if (j && j.enc === 1) { const pw = prompt('백업 암호를 입력하세요'); if (!pw) return; try { j = await bkOpen(j, pw); } catch (e2) { return alert('암호가 맞지 않거나 파일이 손상되었습니다.'); } } if (!j.settings || !j.watch) throw 0; if (!confirm('현재 기록을 이 백업으로 교체할까요?')) return; S = restoreBackup(j); save(); applyTheme(); recompute(); render(); refresh(false); } catch (er) { alert('올바른 백업 파일이 아닙니다.'); } }); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'qSym') qSearch(e.target.value); });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-dt]:not(button):not(a)')) { e.preventDefault(); return openDetail(e.target.dataset.dt); } if (e.key === 'Escape' && !e.isComposing && !$('#modal').hidden) closeModal(); if (e.key === 'Enter' && !e.isComposing && e.target.closest('#modal') && e.target.tagName === 'INPUT') $('#modal .btn.pri')?.click(); });

@@ -15,3 +15,7 @@ namespace_id = "1001"
   [ratelimits.simple]
   limit = 200
   period = 60
+
+# 요청·오류 기록(무료 한도 안, 대시보드 Workers Logs 에서 확인)
+[observability]
+enabled = true

@@ -11,6 +11,7 @@
 | `weekend.js` | 장외·주말 시장 카드(나스닥100·종합 지수 직전 종가). 선물·코인은 표시하지 않음. IG 'Weekend US Tech 100' 은 CFD 라 무료 시세가 없어 외부 링크로만 연결, 점수 미반영 |
 | `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 거래량·감마 추정·델타는 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정, S&P500 은 SPY 대용, 종목별 벽을 `wallLog` 에 누적), 옵션 미결제약정(OCC), 선물 롱·숏(CFTC 주간), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋; SPX 는 SPY 대용, VIX 없음)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 레버리지 ETF 거래대금·FINRA 신용융자도 수집(`data/pos/leverage.json`). 서버는 미국 장 마감 뒤(22:30 UTC) 하루 1회, 호가가 빈 시간의 값은 버리고 이전 값 유지(`usable_flow`), 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
 | `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭, 이중 바닥·천장, 헤드앤숄더, 주봉 장기선), 이동평균·볼린저·RSI·MACD·CCI·MFI·TSI·크로스, CTA 추정 모형(`TA.cta`)과 그 과거 확인. 화면의 확대·이동·직접 선 긋기(`S.draws`)는 `app.js`. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
+| `tools/cot_check.py`, `data/cot_check.json` | CFTC 순포지션(CTA·헤지펀드)의 과거 확인(크게 늘거나 준 주 뒤 13주 가격, 발표 뒤 첫 월요일부터)과 가격 모형(`TA.cta`)·실제 포지션 주간 변화의 상관(주가지수·국채는 0 근처 또는 음수 → 모형은 접힌 참고용). 화면의 ‘CTA·헤지펀드 순포지션’은 `pos/cot.json` 의 `net`(금융선물 TFF ‘레버리지 펀드’, 원자재 세분류 ‘운용 자금’, 구 양식 ‘비상업’)이며 `position_collect.cftc_net` 이 수집. 방향 신호로 확인되지 않아 점수 미반영 |
 | `tools/cta_check.js`, `lev_check.py` | 연구용 → `data/cta_check.json`(CTA 모형과 추세추종 ETF 의 상관, 주간 0.2~0.5), `data/lev_check.json`(레버리지 쏠림·신용융자 뒤 수익: 방향 신호로 확인 안 됨) |
 | `tools/carry.py` | 모든 배포 실행의 첫 단계: 직전 배포본의 수집 자료를 이어받는다(수집을 건너뛰는 실행이 옛 저장소 파일로 되돌리던 문제의 방지) |
 | `tools/wall_check.py`, `data/wall_check.json` | 옵션 벽·맥스페인의 과거 확인(SPY·QQQ 2008~2025, 같은 거리의 아무 선과 비교). 결과: 막거나 받치거나 끌어당기는 효과 없음. 원자료(약 1GB, GitHub lambdaclass/options_portfolio_backtester data-v1, 원출처 불명)는 저장소에 넣지 않으며 받기 전에 사용자 허락. 실행에는 pyarrow·numpy |
@@ -53,7 +54,7 @@ gh workflow run update-data.yml            # 서버 갱신·배포 수동 실행
 - 야후 `range=max` 는 월봉 → 일봉 전체는 `period1=0&interval=1d`.
 - 환율(`=X`) 일봉은 서머타임 때 전날 23시(UTC)로 찍히고 주말 현재가 조각이 붙는다 → `bar_date`/`barDay`(수집기·워커·앱, PC 서버는 수집기 것을 씀. 같은 규칙).
 - 한국 개별주 종가는 야후(정규장)를 쓴다. 네이버 일봉은 장 마감 후 거래가 섞여 KODEX 200 과 덜 맞았다(2026-11-29 확인).
-- **보안 규칙**: 화면에 넣는 값은 `esc()`(링크는 `safeUrl()`)를 거친다. 백업 복원(`restoreBackup`)은 아는 항목만 새로 만들므로 저장 항목을 추가하면 여기에도 추가(안 하면 복원 때 사라짐). CSP `connect-src` 는 워커 주소 하나만 허용 → 주소를 바꾸면 `index.html` 과 `data/live.json` 을 함께 수정. 새 화면 파일은 `server.py` 의 `APP_FILES`·`sw.js`·배포 워크플로에 추가. 외부 GitHub 액션은 커밋 해시로 고정(자동 갱신 없음 → 가끔 새 버전 확인).
+- **보안 규칙**: 화면에 넣는 값은 `esc()`(링크는 `safeUrl()`)를 거친다. 백업 복원(`restoreBackup`)은 아는 항목만 새로 만들므로 저장 항목을 추가하면 여기에도 추가(안 하면 복원 때 사라짐). CSP `connect-src` 는 워커 주소 하나만 허용 → 주소를 바꾸면 `index.html` 과 `data/live.json` 을 함께 수정. 새 화면 파일은 `server.py` 의 `APP_FILES`·`sw.js`·배포 워크플로에 추가. 외부 GitHub 액션은 커밋 해시로 고정(`.github/dependabot.yml` 이 주 1회 새 버전 PR 을 제안, 자동 병합 안 함). 저장소 규칙 `main-protect`(강제 푸시·삭제 차단)와 Dependabot 알림·보안 업데이트가 켜져 있다(일반 푸시는 막지 않음 → PC 자동 업로드 가능). 백업 내보내기는 선택적으로 암호화(PBKDF2+AES-GCM, 암호는 저장하지 않음).
 - 같은 GitHub 계정의 다른 Pages 사이트는 이 앱과 저장 공간(localStorage)·Origin 을 공유한다(2026-11-28 현재 Pages 는 이 저장소뿐). 다른 사이트를 올리기 전에 검토.
 - AI 기능을 다시 만들 경우 Origin 확인만으로는 누구나 호출할 수 있으므로 별도 인증이 필요하다.
 - 설치된 홈 화면 앱의 아이콘·이름은 설치 시점에 고정(삭제 후 재설치해야 변경).
