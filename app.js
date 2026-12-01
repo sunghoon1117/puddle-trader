@@ -26,7 +26,7 @@ const IDB = (() => {
   return { get: k => tx('readonly', s => s.get(k), k), set: (k, v) => { mem[k] = v; return tx('readwrite', s => s.put(v, k)); }, keys: () => tx('readonly', s => s.getAllKeys()) };
 })();
 const KEY = 'pt.v2';
-const DEF = () => ({ settings: { cashTarget: 20, reserve: 10, tranche: [20, 30, 50], maxPos: 30, maxLev: 40, tp: [30, 60, 100], theme: 'auto', lens: 'C', notify: false, auto: true, fearSrc: 'cnn' }, watch: DEFAULT_WATCH.map(w => ({ ...w })), holdings: [], cash: 0, journal: [], episodes: {}, tkr: {}, ledger: [], alerts: [], alertLog: [], draws: {}, refs: [], tla: [], tlSeen: {} });
+const DEF = () => ({ settings: { cashTarget: 20, reserve: 10, tranche: [20, 30, 50], maxPos: 30, maxLev: 40, tp: [30, 60, 100], theme: 'auto', lens: 'C', notify: false, auto: true, fearSrc: 'cnn', krw: false }, watch: DEFAULT_WATCH.map(w => ({ ...w })), holdings: [], cash: 0, journal: [], episodes: {}, tkr: {}, ledger: [], alerts: [], alertLog: [], draws: {}, refs: [], tla: [], tlSeen: {} });
 function restoreBackup(j) {   // 백업 복원: 아는 항목만 형식·범위를 확인해 새로 만든다(조작·구버전 백업 방어). 글자는 화면에 낼 때 esc 처리
   const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x), obj = x => isObj(x) ? x : {}, arr = x => Array.isArray(x) ? x.filter(isObj) : [];
   if (!isObj(j)) throw new Error('형식');
@@ -37,7 +37,7 @@ function restoreBackup(j) {   // 백업 복원: 아는 항목만 형식·범위�
   if (Array.isArray(js.tp) && js.tp.length) st.tp = js.tp.slice(0, 6).map(v => num0(v, 30, 0, 1000));
   if (['auto', 'light', 'dark'].includes(js.theme)) st.theme = js.theme;
   if (js.fearSrc === 'own') st.fearSrc = 'own';
-  for (const k of ['notify', 'auto']) if (typeof js[k] === 'boolean') st[k] = js[k];
+  for (const k of ['notify', 'auto', 'krw']) if (typeof js[k] === 'boolean') st[k] = js[k];
   o.holdings = arr(j.holdings).filter(h => cleanSym(h.sym) && +h.qty > 0 && +h.qty < 1e9 && +h.avg >= 0 && +h.avg < 1e9).map(h => ({ sym: cleanSym(h.sym), qty: +h.qty, avg: +h.avg }));
   o.journal = arr(j.journal).filter(x => cleanSym(x.sym) && isDate(String(x.date || '').slice(0, 10))).map((x, i) => ({ id: +x.id || Date.now() + i, date: String(x.date).slice(0, 10), sym: cleanSym(x.sym), side: x.side === 'sell' ? 'sell' : 'buy', qty: num0(x.qty, 0, 0, 1e9), px: num0(x.px, 0, 0, 1e9), avg: x.avg == null ? null : num0(x.avg, null, 0, 1e9), pl: x.pl == null || !isFinite(+x.pl) ? null : +x.pl, fx: num0(x.fx, 1, 0.0001, 1e6) }));
   if (Array.isArray(j.watch)) o.watch = arr(j.watch).filter(w => cleanSym(w.sym)).map(w => ({ sym: cleanSym(w.sym), lev: [1, 2, 3].includes(+w.lev) ? +w.lev : 1, type: w.type === 'etf' ? 'etf' : 'stock', beta: num0(w.beta, 1, 0, 5), ...(w.name ? { name: txt(w.name, 60) } : {}) }));
@@ -624,17 +624,21 @@ function paintChart() {
 /* ───────── 검증 ───────── */
 const pc = (v, d = 0) => v == null || !isFinite(v) ? '–' : (v * 100).toFixed(d) + '%';
 /* ───────── 내 계좌 ───────── */
+// 내 계좌의 금액 표시: 원화로 보기를 켜면 달러 종목의 가격·금액을 지금 환율로 환산한다(한국 종목은 원래 원화)
+const wonOf = usd => '₩' + Math.round(usd * fxKRW()).toLocaleString('ko-KR');
+const mU = usd => S.settings.krw ? wonOf(usd) : F.usd(usd), pxA = (sym, v) => S.settings.krw && !isKR(sym) ? (v == null || !isFinite(v) ? '–' : wonOf(v)) : fmtPx(sym, v), amtA = (sym, usd) => S.settings.krw ? wonOf(usd) : fmtAmt(sym, usd);
 function vAcct() {
   const P = portfolio(), st = S.settings, L = S.settings.lens; let h = '';
   const dep = P.eq ? Math.max(0, S.cash - P.eq * st.reserve / 100) : 0;
-  h += `<div class="mk"><div><div class="l">총자산(USD)</div><div class="v">${F.usd(P.eq)}</div></div><div><div class="l">현금 · 비중/목표</div><div class="v">${F.usd(S.cash)} <span class="small muted">${P.cashPct == null ? '' : F.p0(P.cashPct) + '/' + st.cashTarget + '%'}</span></div></div><div><div class="l">투자 가능 현금</div><div class="v">${F.usd(dep)}</div></div><div><div class="l">레버리지 비중</div><div class="v ${P.levPct * 100 > st.maxLev ? 'neg' : ''}">${F.p0(P.levPct)} <span class="small muted">/${st.maxLev}%</span></div></div></div>`;
+  h += `<div class="row" style="margin-bottom:8px"><button class="chip" id="krwTog" aria-pressed="${!!st.krw}">원화로 보기</button><span class="small muted">${st.krw ? `환율 ${wonOf(1)}/$ 기준(지금 환율)` : '달러 종목은 달러로 표시 중'}</span></div>${st.krw ? '<p class="small muted" style="margin:-2px 0 8px">원화 금액은 지금 환율로 바꾼 값입니다. 수익률(%)은 종목의 통화 기준이며, 매수 당시 환율을 몰라 환차손익은 반영하지 않습니다.</p>' : ''}`;
+  h += `<div class="mk"><div><div class="l">총자산(${st.krw ? 'KRW' : 'USD'})</div><div class="v">${mU(P.eq)}</div></div><div><div class="l">현금 · 비중/목표</div><div class="v">${mU(S.cash)} <span class="small muted">${P.cashPct == null ? '' : F.p0(P.cashPct) + '/' + st.cashTarget + '%'}</span></div></div><div><div class="l">투자 가능 현금</div><div class="v">${mU(dep)}</div></div><div><div class="l">레버리지 비중</div><div class="v ${P.levPct * 100 > st.maxLev ? 'neg' : ''}">${F.p0(P.levPct)} <span class="small muted">/${st.maxLev}%</span></div></div></div>`;
   h += `<div class="card" style="margin-top:12px"><h2>보유 종목 <span class="row"><button class="btn sm" id="editCash">현금</button><button class="btn sm pri" id="addHold">＋ 추가</button></span></h2>`;
   if (!P.rows.length) h += `<div class="empty">보유 종목이 없습니다. 추가하면 추천이 내 비중·현금에 맞춰 계산됩니다.</div>`;
-  else h += `<div class="holds">${P.rows.map(r => { const pl = planFor(r.sym, L), lv = LIVE[r.sym], w = S.watch.find(x => x.sym === r.sym), gain = (r.p - r.avg) * r.qty; return `<div class="hold"><div class="hold-h"><div class="hold-t"><b>${esc(r.sym)}</b>${w && w.name ? ` <span class="small muted">${esc(w.name)}</span>` : ''}</div><div class="hold-pl ${cls(r.pl)}">${F.pct(r.pl)}<span class="small">${gain >= 0 ? '+' : '-'}${fmtPx(r.sym, Math.abs(gain))}</span></div></div><div class="hold-g"><div><span class="l">수량</span><b>${esc(r.qty)}</b></div><div><span class="l">평균단가</span><b>${fmtPx(r.sym, r.avg)}</b></div><div><span class="l">현재가</span><b>${fmtPx(r.sym, r.p)}</b>${r.np ? '<span class="small muted">시세 없음(매수가 기준)</span>' : ''}</div><div><span class="l">평가금액</span><b>${fmtAmt(r.sym, r.val)}</b></div><div><span class="l">비중</span><b>${F.p0(r.wt)}</b></div><div><span class="l">오늘 판단</span><span>${lv && pl ? actPill(lv.lens[L], pl) : '–'}</span></div></div><div class="row hold-b"><button class="btn sm pri" data-mytrade="${esc(r.sym)}|buy">매수·매도 기록</button><button class="btn sm" data-edith="${esc(r.sym)}">수정</button></div></div>`; }).join('')}</div>`;
+  else h += `<div class="holds">${P.rows.map(r => { const pl = planFor(r.sym, L), lv = LIVE[r.sym], w = S.watch.find(x => x.sym === r.sym), gain = (r.p - r.avg) * r.qty; return `<div class="hold"><div class="hold-h"><div class="hold-t"><b>${esc(r.sym)}</b>${w && w.name ? ` <span class="small muted">${esc(w.name)}</span>` : ''}</div><div class="hold-pl ${cls(r.pl)}">${F.pct(r.pl)}<span class="small">${gain >= 0 ? '+' : '-'}${pxA(r.sym, Math.abs(gain))}</span></div></div><div class="hold-g"><div><span class="l">수량</span><b>${esc(r.qty)}</b></div><div><span class="l">평균단가</span><b>${pxA(r.sym, r.avg)}</b></div><div><span class="l">현재가</span><b>${pxA(r.sym, r.p)}</b>${r.np ? '<span class="small muted">시세 없음(매수가 기준)</span>' : ''}</div><div><span class="l">평가금액</span><b>${amtA(r.sym, r.val)}</b></div><div><span class="l">비중</span><b>${F.p0(r.wt)}</b></div><div><span class="l">오늘 판단</span><span>${lv && pl ? actPill(lv.lens[L], pl) : '–'}</span></div></div><div class="row hold-b"><button class="btn sm pri" data-mytrade="${esc(r.sym)}|buy">매수·매도 기록</button><button class="btn sm" data-edith="${esc(r.sym)}">수정</button></div></div>`; }).join('')}</div>`;
   h += `</div><div class="grid g2" style="margin-top:12px"><div class="card"><h2>리스크 점검</h2>`;
   const mk = marketNow(), notes = [];
   if (P.eq) {
-    notes.push(P.cashPct * 100 < st.cashTarget ? ['bad', `현금 ${F.p0(P.cashPct)} < 목표 ${st.cashTarget}% — 부족분 약 ${F.usd(P.eq * st.cashTarget / 100 - S.cash)}`] : ['good', `현금 ${F.p0(P.cashPct)} ≥ 목표 ${st.cashTarget}%`]);
+    notes.push(P.cashPct * 100 < st.cashTarget ? ['bad', `현금 ${F.p0(P.cashPct)} < 목표 ${st.cashTarget}% — 부족분 약 ${mU(P.eq * st.cashTarget / 100 - S.cash)}`] : ['good', `현금 ${F.p0(P.cashPct)} ≥ 목표 ${st.cashTarget}%`]);
     if (P.levPct * 100 > st.maxLev) notes.push(['bad', `레버리지 ${F.p0(P.levPct)} > 한도 ${st.maxLev}%`]);
     P.rows.filter(r => r.wt * 100 > st.maxPos).forEach(r => notes.push(['warn', `${r.sym} 비중 ${F.p0(r.wt)} > 단일 한도 ${st.maxPos}%`]));
     const semi = P.rows.filter(r => /SOX|^USD$|SMH|NVDA|AMD|MU/.test(r.sym)).reduce((a, r) => a + r.wt, 0); if (semi > .4) notes.push(['warn', `반도체 쏠림 ${F.p0(semi)}`]);
@@ -668,7 +672,7 @@ function saveTrade() {
 function tradeLog() {
   const J = [...S.journal].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id), real = S.journal.filter(j => j.side === 'sell' && j.pl != null).reduce((a, j) => a + (isKR(j.sym) ? j.pl / (j.fx || fxKRW()) : j.pl), 0);
   const item = j => `<div class="trl"><div class="trl-h"><span class="small muted">${esc((j.date || '').slice(2))}</span>${pill(j.side === 'buy' ? '매수' : '매도', j.side === 'buy' ? 'good' : 'warn')}<b>${esc(j.sym)}</b><span class="sp"></span><button class="btn sm danger" data-jdel="${esc(j.id)}" aria-label="기록 삭제">✕</button></div><div class="trl-b"><span>${esc(j.qty)}주 × ${fmtPx(j.sym, j.px)}</span>${j.side === 'sell' && j.pl != null ? `<span class="${cls(j.pl)}">실현 ${j.pl >= 0 ? '+' : '-'}${fmtPx(j.sym, Math.abs(j.pl))}${j.avg ? ' (' + F.pct(j.px / j.avg - 1) + ')' : ''}</span>` : '<span class="muted small">평단에 합산</span>'}</div></div>`;
-  return `<div class="card"><h2>거래 내역 <span class="muted small">${J.length}건</span></h2>${J.length ? `<dl class="kv" style="margin-bottom:6px"><dt>실현 손익 합계(USD 환산)</dt><dd class="${cls(real)}">${real >= 0 ? '+' : '-'}${F.usd(Math.abs(real))}</dd></dl><div class="trls">${J.slice(0, 40).map(item).join('')}</div>${J.length > 40 ? `<p class="small muted" style="margin:6px 0 0">최근 40건만 표시합니다.</p>` : ''}<p class="small muted" style="margin:8px 0 0">✕ 는 기록만 지우며 보유 수량·평단은 되돌리지 않습니다(보유는 ‘수정’에서 정정).</p>` : '<div class="empty" style="padding:12px">아직 거래 기록이 없습니다. 보유 종목의 ‘매수·매도 기록’ 버튼으로 남기세요.</div>'}</div>`;
+  return `<div class="card"><h2>거래 내역 <span class="muted small">${J.length}건</span></h2>${J.length ? `<dl class="kv" style="margin-bottom:6px"><dt>실현 손익 합계(USD 환산)</dt><dd class="${cls(real)}">${real >= 0 ? '+' : '-'}${mU(Math.abs(real))}</dd></dl><div class="trls">${J.slice(0, 40).map(item).join('')}</div>${J.length > 40 ? `<p class="small muted" style="margin:6px 0 0">최근 40건만 표시합니다.</p>` : ''}<p class="small muted" style="margin:8px 0 0">✕ 는 기록만 지우며 보유 수량·평단은 되돌리지 않습니다(보유는 ‘수정’에서 정정).</p>` : '<div class="empty" style="padding:12px">아직 거래 기록이 없습니다. 보유 종목의 ‘매수·매도 기록’ 버튼으로 남기세요.</div>'}</div>`;
 }
 
 /* ───────── 거물 거래(내부자·기관·의원) — 공식 공시만 사용 ───────── */
@@ -938,7 +942,7 @@ function riskCard(P) {
   if (!P.eq || !P.rows.length) return '';
   const expo = P.rows.reduce((a, r) => a + r.val * r.L, 0) / P.eq, beta = P.rows.reduce((a, r) => a + r.val * r.L * r.beta, 0) / P.eq, top = P.rows.slice().sort((a, b) => b.wt - a.wt), t3 = top.slice(0, 3).reduce((a, r) => a + r.wt, 0);
   let sw = 0, sd = 0; for (const r of P.rows) { const e = FEAT[r.sym]; if (e) { sd += r.val * e.F.B.dd[e.F.n - 1]; sw += r.val; } }
-  const R = riskStats(P), m = x => F.usd(P.eq * beta * x), pc1 = x => (x * 100).toFixed(1) + '%';
+  const R = riskStats(P), m = x => mU(P.eq * beta * x), pc1 = x => (x * 100).toFixed(1) + '%';
   return `<div class="card" style="margin-top:12px"><h2>위험 합계 <span class="muted small">과거 가격으로 본 참고값</span></h2><dl class="kv"><dt>레버리지 반영 노출(총자산 대비)</dt><dd>${F.p0(expo)}</dd><dt>시장 −10% 가정 손실</dt><dd class="neg">−${m(.1)} <span class="small muted">(${F.p0(beta * .1)})</span></dd><dt>시장 −20% 가정 손실</dt><dd class="neg">−${m(.2)} <span class="small muted">(${F.p0(beta * .2)})</span></dd><dt>가장 큰 종목 · 상위 3개 비중</dt><dd>${esc(top[0].sym)} ${F.p0(top[0].wt)} · ${F.p0(t3)}</dd>${sw ? `<dt>보유 종목의 52주 고점 대비(평가액 가중)</dt><dd>${F.pct(sd / sw)}</dd>` : ''}</dl>
   ${R ? `<h3>지금 비중을 최근 ${R.n}거래일 그대로 들고 있었다면 <span class="muted small">${esc(R.from)}~ · 총자산 중 주식 ${F.p0(R.covered)}, 나머지 현금은 변동 없음으로 계산</span></h3><dl class="kv"><dt>하루 변동(표준편차)</dt><dd>${pc1(R.sd)}</dd><dt>하루 손실이 이보다 컸던 날(하위 5%)</dt><dd class="neg">${pc1(R.p5)}</dd><dt>가장 나빴던 하루</dt><dd class="neg">${pc1(R.worst)}</dd><dt>1년 중 최대 낙폭</dt><dd class="neg">${pc1(R.dd)}</dd></dl>` : '<p class="small muted">시세가 충분한 보유 종목이 없어 과거 변동은 계산하지 못했습니다.</p>'}
   <p class="small muted" style="margin:8px 0 0">‘시장 −10% 가정’은 종목별 배율×시장 베타(종목 설정값)를 곱한 단순 추정이라 실제 손실과 다릅니다. 과거 1년의 흔들림이 앞으로도 같다는 보장은 없습니다. 투자 권유가 아닙니다.</p></div>`;
@@ -1055,6 +1059,7 @@ document.addEventListener('click', async e => {
     cSave: async () => { const s = S.settings; s.cashTarget = num($('#cCash').value) ?? 20; s.reserve = num($('#cRes').value) ?? 10; s.tranche = [num($('#cT1').value) ?? 20, num($('#cT2').value) ?? 30, num($('#cT3').value) ?? 50]; s.maxPos = num($('#cMaxP').value) ?? 30; s.maxLev = num($('#cMaxL').value) ?? 40; s.theme = $('#cTheme').value; s.notify = $('#oNotify').checked; if (s.notify && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); applyTheme(); save(); recompute(); setStatus('저장되었습니다'); setTimeout(() => setStatus(''), 1500); render(); },
     cReset: () => { if (confirm('기준을 기본값으로 되돌릴까요?')) { S.settings = DEF().settings; applyTheme(); save(); render(); } },
     rfAdd: addRef, rfImp: importRefs,
+    krwTog: () => { S.settings.krw = !S.settings.krw; save(); render(); },
     bkExp: () => exportBackup(), bkImp: () => { $('#bkFile').value = ''; $('#bkFile').click(); },
     pwaInstall: async () => { const p = window.__pwa; if (p) { p.prompt(); await p.userChoice; window.__pwa = null; render(); } }
   }; A[id]?.();

@@ -324,6 +324,12 @@ def option_chain(sym, cls):
         raise RuntimeError("옵션 가격 자료 없음")
     spot = num(m.group(1))
     asof = dt.datetime.strptime(m.group(2).title(), "%b %d, %Y").date()
+    try:   # Nasdaq 의 'AS OF' 날짜가 하루 늦게 붙는 일이 있다(가격은 최신 종가) → 가격이 더 새로운 시세 파일의 마지막 값과 같으면 그 날짜로 본다
+        px = site_or_local(f"px/{safe(sym)}.json", None)
+        if px and px.get("c") and abs(spot / px["c"][-1] - 1) < 0.0006 and dt.date.fromisoformat(px["d"][-1]) > asof and (dt.date.fromisoformat(px["d"][-1]) - asof).days <= 4:
+            asof = dt.date.fromisoformat(px["d"][-1])
+    except Exception:
+        pass
     group, chain = None, {}
     for r in (d.get("table") or {}).get("rows") or []:
         if r.get("expirygroup"):
