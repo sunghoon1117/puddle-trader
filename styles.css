@@ -251,7 +251,7 @@ th{font-size:.8rem}
 .gx-leg{display:flex;gap:12px;flex-wrap:wrap;margin:4px 0 2px}.gx-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}.gx-leg i.gx-u{background:var(--good)}.gx-leg i.gx-d{background:var(--bad)}
 .gx-info{min-height:1.4em;font-variant-numeric:tabular-nums}.gx-tabs{margin-bottom:6px}.chip[aria-pressed=true] .muted{color:inherit;opacity:.85}
 /* 캔들 차트 · 기술적 분석 */
-#cv.candle{height:340px;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair}.chip:disabled{opacity:.45;cursor:default}@media (min-width:900px){#cv.candle{height:420px}}
+#cv.candle{height:372px;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair}.chip:disabled{opacity:.45;cursor:default}@media (min-width:900px){#cv.candle{height:420px}}
 .ta-leg{display:flex;gap:4px 12px;flex-wrap:wrap;margin:6px 0 0}.ta-leg i{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-right:4px}
 .ta-row{padding:9px 0;border-bottom:1px solid var(--line)}.ta-row .row{justify-content:space-between;gap:8px;flex-wrap:nowrap}.ta-row p{margin:3px 0 0}
 .cot{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 0;font:inherit;color:inherit;cursor:pointer}
@@ -264,3 +264,5 @@ th{font-size:.8rem}
 .btn.sm,.chip,.iconbtn,.seg button{min-height:44px}
 details>summary{min-height:44px;align-content:center}
 .fresh{min-height:44px}
+.chl{margin:8px 0 3px}.chip .dot{display:inline-block;width:9px;height:9px;border-radius:99px;margin-right:5px}
+.ctab{position:relative;height:8px;background:var(--line);border-radius:99px;margin:6px 0 4px;overflow:hidden}.ctab::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--mut)}.ctab i{position:absolute;top:0;bottom:0}.ctab i.l{left:50%;background:var(--good)}.ctab i.s{right:50%;background:var(--bad)}

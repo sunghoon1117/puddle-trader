@@ -99,6 +99,70 @@ for (const ev of ['pointerdown', 'pointermove']) document.addEventListener(ev, e
   const box = t.closest('.gx'); box.querySelector('.gx-info').textContent = t.dataset.info; box.querySelectorAll('.gx-h.on').forEach(x => x.classList.remove('on')); t.classList.add('on');
 }, { passive: true });
 
+/* ───────── 과거 확인 결과 파일(data/<이름>.json) ───────── */
+const REF = {}, REF_AT = {};
+function ref(name) {
+  if (!REF[name] && !(Date.now() - (REF_AT[name] || 0) < 6e4)) { REF_AT[name] = Date.now(); (async () => { try { REF[name] = await jget(`data/${name}.json`, 8000); IDB.set('ref:' + name, REF[name]); } catch (e) { try { REF[name] = (await IDB.get('ref:' + name)) || null; } catch (x) { } } if (REF[name] && (view === 'market' || view === 'stock')) softRender(); })(); }
+  return REF[name] || null;
+}
+const sparkBtn = (key, title, sub, spark, value, tag) => `<button class="sig" data-dt="${esc(key)}" style="grid-template-columns:1fr auto;width:100%;background:none;border:0;border-bottom:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer"><div><div>${title} <span class="muted small">›</span></div><div class="small muted">${sub}</div>${spark ? wkSpark(spark, true, true) : ''}</div><div class="right"><b>${value}</b>${tag || ''}</div></button>`;
+
+/* ───────── 레버리지 투자자: 2·3배 ETF 거래 쏠림, 신용융자 ───────── */
+const LEV_KEY = { TQQQ: 'QQQ', QLD: 'QQQ', SOXL: 'SOXX', USD: 'SOXX' };
+function levStat(s) {   // 상승형 거래 비중(5일 평균), 1주 변화, 최근 1년 중 위치
+  const share = s.rows.map(r => r[1] / ((r[1] + r[2]) || 1)), ma = share.map((_, i) => { const a = share.slice(Math.max(0, i - 4), i + 1); return a.reduce((x, y) => x + y, 0) / a.length; });
+  const now = ma.at(-1), year = ma.slice(-252); return { ma, now, week: now - (ma.at(-6) ?? now), rank: year.filter(x => x <= now).length / year.length, last: s.rows.at(-1) };
+}
+const levRow = (key, s, name) => { const x = levStat(s), tag = x.rank >= .9 ? pill('1년 중 상위 ' + Math.max(1, Math.round((1 - x.rank) * 100)) + '%', 'warn') : x.rank <= .1 ? pill('1년 중 하위 ' + Math.max(1, Math.round(x.rank * 100)) + '%', 'mut') : ''; return sparkBtn('lev:' + key, name, `${esc(x.last[0])} · 상승형 $${qtyUsd(x.last[1])} · 하락형 $${qtyUsd(x.last[2])} (배수 반영)`, x.ma.slice(-60), (x.now * 100).toFixed(0) + '%', `<div class="small muted">1주 ${x.week >= 0 ? '+' : ''}${(x.week * 100).toFixed(0)}%p</div>${tag}`); };
+const qtyUsd = m => m >= 1000 ? (m / 1000).toFixed(1) + 'B' : Math.round(m) + 'M';
+function levHistory() {
+  const C = ref('lev_check'), e = C && C.etf; if (!e || !e.high || !e.low || !e.all) return '';
+  const p = v => (v * 100).toFixed(0) + '%';
+  return `<p class="small muted" style="margin:6px 0 0">과거 확인(나스닥100·S&P500·반도체, ${esc(e.from.slice(0, 4))}년~): 20거래일 뒤 오른 비율은 쏠림이 1년 중 상위 10%였을 때 ${p(e.high.win)}, 하위 10%였을 때 ${p(e.low.win)}, 아무 날 ${p(e.all.win)}. <b>방향을 알려 주는 신호로는 확인되지 않았습니다.</b></p>`;
+}
+function levCard(sym) {
+  const d = POS.leverage; loadPos('leverage'); const key = LEV_KEY[sym] || sym, s = d && d.sets && d.sets[key]; if (!s || s.rows.length < 20) return '';
+  return `<div class="card"><h2>레버리지 투자자 쏠림 <span class="muted small">${esc(key)} 2·3배 ETF · 참고</span></h2>${staleNote(d.t)}${levRow(key, s, '상승형 거래 비중')}<p class="small muted" style="margin:8px 0 0">상승형(${esc(s.long.join('·'))})과 하락형(${esc(s.short.join('·'))}) ETF 의 하루 거래대금에 배수를 곱해 비교한 값입니다(5일 평균). 개인이 많이 쓰는 상품이지만 누가 샀는지, 얼마를 들고 있는지는 알 수 없습니다. 점수에는 반영하지 않습니다.</p>${levHistory()}</div>`;
+}
+function levMarketCard() {
+  const d = POS.leverage; loadPos('leverage'); if (!d || (!(d.margin || []).length && !d.sets)) return `<div class="card"><h2>레버리지 투자자 <span class="muted small">${d ? '자료 없음' : '불러오는 중'}</span></h2></div>`;
+  let h = `<div class="card"><h2>레버리지 투자자 <span class="muted small">신용융자 · 레버리지 ETF · 참고</span></h2>${staleNote(d.t)}`;
+  const m = d.margin || [];
+  if (m.length > 13) {
+    const v = m.at(-1)[1], mom = v / m.at(-2)[1] - 1, yoy = v / m.at(-13)[1] - 1, all = m.slice(12).map((r, i) => r[1] / m[i][1] - 1), rank = all.filter(x => x <= yoy).length / all.length;
+    h += sparkBtn('margin', '미국 신용융자 잔고', `${esc(m.at(-1)[0])} · 전월 ${F.pct(mom)} · 1년 ${F.pct(yoy, 0)} <span class="muted">(1997년 이후 증가율 중 상위 ${Math.max(1, Math.round((1 - rank) * 100))}%)</span>`, m.slice(-60).map(r => r[1]), '$' + (v / 1e6).toFixed(2) + 'T');
+    const C = ref('lev_check'), q = C && C.margin;
+    if (q && q.high && q.all) h += `<p class="small muted" style="margin:6px 0 8px">과거 확인: 1년 증가율이 상위 20%였던 달 뒤 12개월에 S&P500 이 오른 비율 ${(q.high.win * 100).toFixed(0)}%(평균 ${F.pct(q.high.mean, 0)}), 아무 달 ${(q.all.win * 100).toFixed(0)}%(${F.pct(q.all.mean, 0)}). 해당 ${esc(q.high.n)}개월은 몇 번의 시기에 몰려 있어 <b>우연일 수 있습니다</b>. 월간 자료라 발표가 3주쯤 늦습니다(FINRA).</p>`;
+  }
+  const sets = d.sets || {}, names = { QQQ: '나스닥100 ETF 상승형 비중', SPY: 'S&P500 ETF 상승형 비중', SOXX: '반도체 ETF 상승형 비중' };
+  h += Object.keys(names).filter(k => sets[k]).map(k => levRow(k, sets[k], names[k])).join('') + levHistory();
+  return h + '<p class="small muted" style="margin:8px 0 0">헤지펀드(레버리지 펀드)의 선물 롱·숏은 아래 ‘선물 포지션’ 카드에 있습니다.</p></div>';
+}
+
+/* ───────── CTA(추세추종 펀드) 순포지션 추정 ───────── */
+const CTA_MKTS = [['SPY', 'S&P500'], ['QQQ', '나스닥100'], ['IWM', '러셀2000'], ['IEF', '미 국채 7~10년'], ['TLT', '미 장기국채'], ['GC=F', '금'], ['CL=F', '원유'], ['HG=F', '구리'], ['DX-Y.NYB', '달러지수']];
+const CTA_MEMO = {};
+function ctaCalc(s) {
+  const p = PX[s]; if (!p || p.c.length < 400) return null; const key = p.d.at(-1) + '|' + p.c.at(-1) + '|' + p.c.length; let m = CTA_MEMO[s];
+  if (!m || m.key !== key) {
+    const { pos, sig } = TA.cta(p.c), n = p.c.length; let top = 0; for (let i = Math.max(250, n - 1260); i < n; i++) top = Math.max(top, Math.abs(pos[i]));
+    const idx = pos.map(v => v == null || !top ? null : v / top * 100);
+    m = CTA_MEMO[s] = { key, idx, d: p.d, now: idx[n - 1], week: idx[n - 1] - idx[n - 6], sig: sig[n - 1], last: p.c[n - 1], flips: TA.CTA_H.map(h => [h, p.c[n - h]]) };   // 다음 날 종가가 이 값 위/아래인지로 각 기간 신호가 정해진다
+  }
+  return m;
+}
+function ctaCard() {
+  const rows = CTA_MKTS.map(([s, name]) => {
+    const m = ctaCalc(s); if (!m) return '';
+    const w = Math.min(100, Math.abs(m.now)) / 2, long = m.now >= 0, f = v => v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2);
+    const near = m.flips.slice().sort((a, b) => Math.abs(a[1] / m.last - 1) - Math.abs(b[1] / m.last - 1))[0];
+    return `<button class="cot" data-dt="cta:${esc(s)}"><div class="row" style="justify-content:space-between"><b>${name}</b><span class="${Math.abs(m.now) < .5 ? 'muted' : long ? 'pos' : 'neg'}">${Math.abs(m.now) < .5 ? '중립' : (long ? '순매수 ' : '순매도 ') + Math.abs(m.now).toFixed(0)} <span class="small muted">(1주 ${m.week >= 0 ? '+' : ''}${m.week.toFixed(0)})</span></span></div><div class="ctab"><i class="${long ? 'l' : 's'}" style="width:${w.toFixed(1)}%"></i></div><div class="small muted">다음 마감이 <b>${f(near[1])}</b>(${F.pct(near[1] / m.last - 1)}) 위면 ${near[0]}일 신호 매수, 아래면 매도 ›</div></button>`;
+  }).join('');
+  if (!rows) return '';
+  const C = ref('cta_check'), fit = C && C.funds ? Object.entries(C.funds).map(([k, x]) => `${k} ${x.weekly.toFixed(2)}`).join(' · ') : '';
+  return `<div class="card"><h2>CTA 추정 순포지션 <span class="muted small">추세추종 펀드 · 가격으로 계산한 모형</span></h2>${rows}<p class="small muted" style="margin:8px 0 0"><b>실제 보유 자료가 아닙니다.</b> 20·60·120·250일 추세 방향에 변동성 조절을 곱한 일반적인 추세추종 방식을 흉내 낸 값이며, 100 은 그 시장의 최근 5년 중 가장 큰 크기입니다.${fit ? ` 확인: 이 모형의 주간 수익과 실제 추세추종 ETF 의 상관 ${esc(fit)}(1이면 똑같이 움직임) → <b>방향을 대략 참고하는 수준</b>입니다.` : ''} 점수에는 반영하지 않습니다.</p></div>`;
+}
+
 /* ───────── 만기별 예상 범위 · 실적 발표 ───────── */
 // 예상 범위의 과거 확인(tools/em_check.py → data/em_check.json, SPY·QQQ)
 let EMCHK = null, emAt = 0;
@@ -161,7 +225,7 @@ function posCard(sym) {
   if (!d) return `<div class="card"><h2>포지션·수급 <span class="muted small">불러오는 중</span></h2><p class="muted small">자료를 불러오는 중입니다…</p></div>`;
   if (d.missing) return `<div class="card"><h2>포지션·수급 <span class="muted small">자료 없음</span></h2><p class="muted small" style="margin:0">이 종목은 수집 목록(data/universe.json) 밖이거나 아직 수집 전입니다. 목록 밖 종목은 자료를 받지 않습니다.</p></div>`;
   const range = !isKR(sym) && d.em ? `<div class="card"><h2>만기별 예상 범위 <span class="muted small">옵션 가격 기준 · 참고</span></h2>${staleNote(d.t)}${emBlock(d.em, d.earn && d.earn.next ? d.earn.next.d : null)}</div>` : '';
-  return isKR(sym) ? krCard(sym, d) : earnCard(sym, d) + range + (d.opt ? `<div class="card"><h2>옵션 포지션 <span class="muted small">행사가별 그래프 · 참고</span></h2>${staleNote(d.t)}${optBlock('s:' + sym, d.opt, { flow: d.flow, spot: freshSpot(sym, d.flow && d.flow.asof) })}</div>` : '') + flowCard(sym, d);
+  return isKR(sym) ? krCard(sym, d) : earnCard(sym, d) + range + (d.opt ? `<div class="card"><h2>옵션 포지션 <span class="muted small">행사가별 그래프 · 참고</span></h2>${staleNote(d.t)}${optBlock('s:' + sym, d.opt, { flow: d.flow, spot: freshSpot(sym, d.flow && d.flow.asof) })}</div>` : '') + levCard(sym) + flowCard(sym, d);
 }
 function flowCard(sym, d) {
   const sv = (d.shortVol || []).filter(r => r[2] > 0), si = d.shortInt || [], ins = d.inst; if (!sv.length && !si.length && !ins) return '';

@@ -18,7 +18,7 @@ PATTERNS = {
     "AWS 키": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "개인 키": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 }
-ALLOW_EMAIL = re.compile(r"(@example\.(com|org|net)$|^noreply@|@users\.noreply\.github\.com)")
+ALLOW_EMAIL = re.compile(r"(@example\.(com|org|net)$|^noreply@|@users\.noreply\.github\.com|@\d+\.\d+(\.\d+)?$)")
 
 
 SKIP_DIRS = {".wrangler", "node_modules", "__pycache__", ".git"}   # 로컬 전용(git 제외) 캐시

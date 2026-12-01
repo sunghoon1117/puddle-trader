@@ -6,10 +6,12 @@
   · 한국 투자자별 순매매(개인·기관·외국인): 네이버 금융 공개 JSON
   · 만기별 예상 변동 범위(등가격 콜+풋 가격)·실적 발표일과 과거 반응: Nasdaq 공개 API
   · 행사가별 거래량과 감마 노출(GEX) 추정: Nasdaq 옵션 호가표(종목당 요청 1번)에서 계산
+  · 레버리지 투자자: 2·3배 ETF 의 상승형/하락형 거래대금(야후), FINRA 신용융자 잔고(월간, 1997~)
  접근을 막으면(403/429) 우회하지 않고 해당 출처만 12시간 쉬며 이전 데이터를 유지한다. 하루 약 1회만 새로 받는다(--force 로 강제).
  환경변수 SITE_URL: 직전 배포본을 이어받아 이력을 보존.
 """
-import datetime as dt, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import datetime as dt, io, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
@@ -132,7 +134,8 @@ def options_summary(sym, spot, today):
         raise RuntimeError("옵션 자료 없음")
     exps = sorted(data)
     totals = {e: (sum(v[0] for v in data[e].values()), sum(v[1] for v in data[e].values())) for e in exps}
-    pick = exps[:3] + [e for e in exps if third_friday(e)][:4]
+    soon = [e for e in exps if (dt.date.fromisoformat(e) - dt.date.fromisoformat(today)).days <= 38 and dt.date.fromisoformat(e).weekday() in (3, 4)]   # 5주 안의 주간(금·휴일 전 목) 만기는 모두
+    pick = exps[:3] + soon + [e for e in exps if third_friday(e)][:4]
     far = [e for e in exps if (dt.date.fromisoformat(e) - dt.date.fromisoformat(today)).days > 90]
     if far:
         pick.append(max(far, key=lambda e: sum(totals[e])))
@@ -454,6 +457,16 @@ def earnings(sym, cal, today):
     return {"next": nxt, "past": past}
 
 
+def usable_flow(new, prev):
+    """장 시작 전처럼 호가·거래가 비어 있는 시간에 받은 값으로 좋은 이전 값을 덮어쓰지 않는다"""
+    if not new or new["cover"] < 0.8:
+        return False
+    vol = lambda f: sum(r[1] + r[2] for r in f.get("all", []))
+    if prev and prev.get("cover", 0) >= 0.8 and (dt.date.fromisoformat(new["asof"]) - dt.date.fromisoformat(prev["asof"])).days <= 4 and vol(new) < 0.15 * vol(prev):
+        return False
+    return True
+
+
 def record_walls(cur, o, today):
     """앞으로 이 종목들로도 확인할 수 있게 그날의 벽(가까운 만기·전체)을 쌓아 둔다 [수집일, 기준가, 만기, 콜 벽, 풋 벽]"""
     spot = o.get("spot")
@@ -466,6 +479,87 @@ def record_walls(cur, o, today):
         dn = [r for r in e["strikes"] if spot * 0.6 <= r[0] <= spot and r[2]]
         log.append([today, round(spot, 2), e["d"], max(up, key=lambda r: r[1])[0] if up else None, max(dn, key=lambda r: r[2])[0] if dn else None])
     cur["wallLog"] = log[-600:]
+
+
+# ───────── 레버리지 투자자: 2·3배 ETF 거래대금, 신용융자 잔고 ─────────
+LEV_SETS = {   # 기초자산: (상승형 [심볼, 배수], 하락형 [심볼, 배수])
+    "QQQ": ([("TQQQ", 3), ("QLD", 2)], [("SQQQ", 3), ("QID", 2)]),
+    "SPY": ([("SPXL", 3), ("UPRO", 3), ("SSO", 2)], [("SPXS", 3), ("SPXU", 3), ("SDS", 2)]),
+    "SOXX": ([("SOXL", 3), ("USD", 2)], [("SOXS", 3), ("SSG", 2)]),
+    "NVDA": ([("NVDL", 2), ("NVDU", 2)], [("NVD", 2), ("NVDQ", 2), ("NVDS", 1.5)]),
+    "TSLA": ([("TSLL", 2), ("TSLT", 2)], [("TSLQ", 2), ("TSLZ", 2)]),
+    "AMZN": ([("AMZU", 2)], [("AMZD", 1)]),
+    "MSFT": ([("MSFU", 2)], [("MSFD", 1)]),
+    "META": ([("METU", 2)], [("METD", 1)]),
+    "GOOGL": ([("GGLL", 2)], [("GGLS", 1)]),
+}
+
+
+def dollar_volume(sym):
+    """{날짜: 거래대금(달러)} — 야후 일봉 2년"""
+    j = json.loads(get(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=2y&interval=1d", "yahoo", 30))
+    r = j["chart"]["result"][0]
+    q = r["indicators"]["quote"][0]
+    return {time.strftime("%Y-%m-%d", time.gmtime(t)): c * v for t, c, v in zip(r["timestamp"], q["close"], q["volume"]) if c and v}
+
+
+def leverage(today):
+    """기초자산별 [날짜, 상승형 거래대금×배수, 하락형 거래대금×배수] (백만 달러). 보유 잔고가 아니라 하루 거래다."""
+    sets, cache = {}, {}
+    for key, (longs, shorts) in LEV_SETS.items():
+        sides, used = [], []
+        for group in (longs, shorts):
+            total, names = {}, []
+            for sym, mult in group:
+                if sym not in cache:
+                    try:
+                        cache[sym] = dollar_volume(sym)
+                    except Blocked:
+                        raise
+                    except Exception:
+                        cache[sym] = {}
+                if cache[sym]:
+                    names.append(sym)
+                    for d, v in cache[sym].items():
+                        total[d] = total.get(d, 0) + v * mult
+            sides.append(total)
+            used.append(names)
+        rows = [[d, round(sides[0][d] / 1e6, 1), round(sides[1][d] / 1e6, 1)] for d in sorted(set(sides[0]) & set(sides[1])) if d < today]   # 진행 중인 날은 제외
+        if len(rows) >= 60:
+            sets[key] = {"long": used[0], "short": used[1], "rows": rows[-300:]}
+    if not sets:
+        raise RuntimeError("레버리지 ETF 자료 없음")
+    return sets
+
+
+def parse_margin(blob):
+    """FINRA 신용융자 통계(xlsx) → [[연-월, 신용융자 잔고(백만 달러)]] 오름차순"""
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    z = zipfile.ZipFile(io.BytesIO(blob))
+    if len(blob) > 2_000_000 or sum(i.file_size for i in z.infolist()) > 10_000_000:   # 정상 파일은 수십 KB
+        raise RuntimeError("신용융자 파일이 비정상적으로 큼")
+    shared = []
+    if "xl/sharedStrings.xml" in z.namelist():
+        shared = ["".join(t.text or "" for t in si.iter(ns + "t")) for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall(ns + "si")]
+    out = {}
+    for row in ET.fromstring(z.read("xl/worksheets/sheet1.xml")).iter(ns + "row"):
+        vals = {}
+        for c in row.findall(ns + "c"):
+            v = c.find(ns + "v")
+            x = v.text if v is not None else "".join(t.text or "" for t in c.iter(ns + "t"))
+            if c.get("t") == "s" and x is not None:
+                x = shared[int(x)]
+            vals[re.sub(r"\d", "", c.get("r", ""))] = x
+        ym, debit = str(vals.get("A", "")).strip(), num(vals.get("B"))
+        if re.fullmatch(r"\d{4}-\d{2}", ym) and debit:
+            out[ym] = debit
+    if len(out) < 24:
+        raise RuntimeError("신용융자 자료 형식이 바뀜")
+    return [[k, out[k]] for k in sorted(out)]
+
+
+def margin_debt():
+    return parse_margin(get("https://www.finra.org/sites/default/files/2021-03/margin-statistics.xlsx", "finra_web", 40, raw=True))
 
 
 def last_close(sym):
@@ -534,12 +628,14 @@ def main():
         if ins:
             cur["inst"] = ins
         if ch:
-            em = run(f"{s} 예상 범위", lambda: expected_move(ch))
-            if em:
-                cur["em"] = em
             fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, oi))
-            if fl:
+            if usable_flow(fl, cur.get("flow")):
                 cur["flow"] = fl
+                em = run(f"{s} 예상 범위", lambda: expected_move(ch))
+                if em:
+                    cur["em"] = em
+            else:
+                print(f"{s}: 호가·거래가 아직 비어 있어 이전 옵션 호가 유지")
         er = run(f"{s} 실적", lambda: earnings(s, cal, today)) if w.get("type") == "stock" else None
         if er:
             cur["earn"] = er
@@ -566,19 +662,18 @@ def main():
             cur["opt"] = o
             record_walls(cur, o, today)
         ch = ndx_ch if s == "NDX" else spy_ch if s == "SPX" else None   # SPX 옵션 가격은 이 출처에 없어 SPY(ETF)의 비율로 대신한다
-        if ch:
-            em = run(f"{s} 예상 범위", lambda: expected_move(ch))
-            if em:
-                if s == "SPX":
-                    em["proxy"] = "SPY"
-                cur["em"] = em
         if ch:   # S&P500 은 SPY ETF 의 호가·미결제약정으로 대신한다(행사가는 SPY 가격)
             use_oi = oi if s == "NDX" else ois.get("SPY")
             fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, use_oi))
-            if fl:
+            if usable_flow(fl, cur.get("flow")):
                 if s == "SPX":
                     fl["proxy"] = "SPY"
                 cur["flow"] = fl
+                em = run(f"{s} 예상 범위", lambda: expected_move(ch))
+                if em:
+                    if s == "SPX":
+                        em["proxy"] = "SPY"
+                    cur["em"] = em
         cur["s"], cur["t"] = s, int(time.time())
         dump(rel, cur)
         files.append(f"IDX_{s}.json")
@@ -596,6 +691,13 @@ def main():
 
     dump("pos/earnings.json", {"t": int(time.time()), "items": sorted(upcoming, key=lambda x: x["d"])})
     files.append("earnings.json")
+
+    lev_prev = site_or_local("pos/leverage.json", {"t": 0, "sets": {}, "margin": []})
+    ls = run("레버리지 ETF", lambda: leverage(today))
+    md = run("신용융자 잔고(FINRA)", margin_debt)
+    lev_prev = {"t": int(time.time()), "sets": ls or lev_prev.get("sets", {}), "margin": md or lev_prev.get("margin", [])}
+    dump("pos/leverage.json", lev_prev)
+    files.append("leverage.json")
 
     cot_prev = site_or_local("pos/cot.json", {"t": 0, "markets": {}})
     c = run("선물 포지션(CFTC)", cot_fetch)

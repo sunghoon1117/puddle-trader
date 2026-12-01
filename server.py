@@ -19,6 +19,7 @@ APP_FILES = {"index.html", "guide.html", "styles.css", "app.js", "detail.js", "w
              "manifest.webmanifest", "version.json", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"}
 DATA_FILE = re.compile(r"data/(?:(?:px|pos|tracker|check)/)?[A-Za-z0-9_=-][A-Za-z0-9_.=-]*\.json")
 RANGES = {"1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "max"}
+SYM = re.compile(r"(?!\.)(?=.*[A-Z0-9])(?!.*\.\.)[A-Z0-9.^=-]{1,15}")   # 점만 있는 값·'..' 거부
 ALLOWED_HOSTS = set()   # 시작할 때 채움
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from update_data import bar_date   # noqa: E402  (시세 날짜 규칙을 수집기와 같이 쓴다)
@@ -99,7 +100,7 @@ class H(http.server.SimpleHTTPRequestHandler):
     def chart(self, q):
         sym = (q.get("s", [""])[0] or "").strip().upper()
         rng = q.get("range", ["10y"])[0]
-        if not sym or len(sym) > 15 or not all(c.isalnum() or c in "^.-=" for c in sym) or rng not in RANGES:
+        if not SYM.fullmatch(sym) or rng not in RANGES:
             return self.send_json(400, {"error": "bad request"})
         key = (sym, rng)
         hit = CACHE.get(key)
@@ -122,7 +123,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         from concurrent.futures import ThreadPoolExecutor
         syms = [s.strip().upper() for s in (q.get("s", [""])[0]).split(",") if s.strip()][:30]
         rng = q.get("range", ["5d"])[0]
-        if not syms or not all(all(c.isalnum() or c in "^.-=" for c in s) and len(s) <= 15 for s in syms) or rng not in RANGES:
+        if not syms or not all(SYM.fullmatch(s) for s in syms) or rng not in RANGES:
             return self.send_json(400, {"error": "bad request"})
 
         def one(sym):

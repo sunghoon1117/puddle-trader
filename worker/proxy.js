@@ -4,11 +4,20 @@
 // Origin 확인은 다른 웹페이지가 가져다 쓰는 것을 막을 뿐 인증이 아니다(직접 요청은 헤더를 흉내 낼 수 있음) → 접속 IP 당 속도 제한을 함께 둔다.
 const HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
 const UA = { 'user-agent': 'puddle-trader/1.0 (personal research)' };
-const SYM = /^[A-Z0-9.^=-]{1,15}$/;
+const SYM = /^(?!\.)(?=.*[A-Z0-9])(?!.*\.\.)[A-Z0-9.^=-]{1,15}$/;   // 점만 있는 값·'..' 는 상위 경로로 해석될 수 있어 거부
 const RANGES = ['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'max'];
 const INTERVALS = ['1d', '1h', '30m', '15m'];
 // 야후 일봉 시각 → 거래일. 환율(=X)은 서머타임 때 전날 23시(UTC)로 찍히고 주말에는 현재가 조각이 붙는다 → 2시간을 더하고 토·일은 직전 금요일
 const barDay = (sym, t) => { if (!sym.endsWith('=X')) return new Date(t * 1000).toISOString().slice(0, 10); const d = new Date((t + 7200) * 1000); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setTime(d.getTime() - 864e5); return d.toISOString().slice(0, 10); };
+// 한글 검색: 네이버 증권 자동완성(공개) → 한국·미국 종목만, 야후 심볼 형식으로
+const KR_ETF = /^(KODEX|TIGER|RISE|ACE|SOL|PLUS|KBSTAR|HANARO|ARIRANG|KOSEF|TIMEFOLIO|KIWOOM|WON|1Q|BNK|FOCUS|히어로즈|마이티|파워) /;
+const naverItems = list => list.map(x => {
+  const kr = x.nationCode === 'KOR' && (x.typeCode === 'KOSPI' || x.typeCode === 'KOSDAQ'), us = x.nationCode === 'USA';
+  if (!x.code || (!kr && !us)) return null;
+  const sym = kr ? x.code + (x.typeCode === 'KOSDAQ' ? '.KQ' : '.KS') : String(x.code).replace(/\./g, '-');
+  if (!SYM.test(sym)) return null;
+  return { sym, name: String(x.name || '').slice(0, 60), type: /\/etf\//i.test(x.url || '') || KR_ETF.test(x.name || '') ? 'etf' : 'stock', ex: String(x.typeName || '').slice(0, 20) };
+}).filter(Boolean).slice(0, 8);
 const okOrigin = (o, env) => !!o && (o === (env && env.APP_ORIGIN) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o));
 
 export default {
@@ -43,6 +52,13 @@ export default {
     if (u.pathname === '/api/search') {   // 종목 검색(이름·티커) — 야후 검색 결과에서 주식·ETF만
       const q = (u.searchParams.get('q') || '').trim().slice(0, 40);
       if (!q) return reply({ items: [] });
+      if (/[ㄱ-ㅎ가-힣]/.test(q)) {   // 야후 검색은 한글을 찾지 못한다
+        try {
+          const r = await fetch(`https://ac.stock.naver.com/ac?q=${encodeURIComponent(q)}&target=stock%2Cetf%2Cindex`, { headers: UA, cf: { cacheTtl: 300, cacheEverything: true } });
+          if (r.ok) return reply({ items: naverItems((await r.json()).items || []) }, 200, 300);
+        } catch (e) { /* 아래 오류 응답 */ }
+        return reply({ items: [], error: 'upstream' }, 502);
+      }
       for (const h of HOSTS) {
         try {
           const r = await fetch(`https://${h}/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=8&newsCount=0&lang=ko-KR`, { headers: UA, cf: { cacheTtl: 300, cacheEverything: true } });

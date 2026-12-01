@@ -368,8 +368,8 @@ function vStock() {
   const levNote = w.lev > 1 ? `<div class="note small" style="margin-top:10px"><b>${w.lev}배 레버리지 상품</b>: 하루 단위로 지수의 ${w.lev}배를 따라가도록 설계되어 있어, 변동성이 큰 장세에서는 장기 보유 시 지수보다 크게 못 따라갈 수 있고 하락장에서는 원금 대부분을 잃을 수 있습니다. 단기 참고용입니다.</div>` : '';
   const krNote = isKR(w.sym) ? `<div class="note small" style="margin-top:10px">한국 종목은 <b>미국 시장 지표(VIX·공포지수·섹터)</b>로 계산한 점수이며, 한국 시장 기준의 과거 검증은 아직 없습니다. 시세는 원화(₩)이고 장중에는 약 10초~5분 간격으로 갱신됩니다.</div>` : '';
   const ev = E.events(Fx, lv.sc[L], L, prm.thr[L], {}), sm = ev.length ? E.summarize(ev, { [w.sym]: Fx }) : null;
-  const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; loadTaCheck();
-  h += `<div class="card"><div class="row"><div><h2 style="margin:0">${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><span class="sp"></span><div class="right"><div style="font-size:1.55rem;font-weight:800">${fmtPx(w.sym, lv.price)}</div><div class="small ${cls(Fx.B.dd[i])}">52주 고점 대비 ${F.pct(Fx.B.dd[i])}</div><div class="small muted">전고점(역대) 대비 ${F.pct(lv.price / maxOf(Fx.c) - 1)}</div></div></div>
+  const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; if (ta) ta.long = TA.longLines(bars); loadTaCheck();
+  h += `<div class="card"><div class="row"><div><h2 style="margin:0">${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><span class="sp"></span><div class="right"><div style="font-size:1.55rem;font-weight:800">${fmtPx(w.sym, lv.price)}</div><div class="small ${cls(Fx.B.dd[i])}">52주 고점 대비 ${F.pct(Fx.B.dd[i])}</div></div></div>
   <div class="rec ${p.kind}"><div class="t">${esc(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div>${krNote}${levNote}</div>
   ${signalCard(w.sym)}
   ${ddCard(w.sym)}
@@ -389,8 +389,12 @@ function vStock() {
 }
 /* ───────── 캔들 차트 · 기술적 분석(선 긋기 규칙은 ta.js) ───────── */
 const OHLC = {}, OHLC_AT = {}; let TACHECK = null, taAt = 0;
-const LAY = { ma: true, tl: true, sr: true, pat: true, gap: false, sig: true }, LAY_NAMES = [['ma', '이동평균'], ['tl', '추세선'], ['sr', '지지·저항'], ['pat', '패턴'], ['gap', '갭'], ['sig', '과거 신호']];
-const MA_COL = { 20: '#d97706', 50: '#db2777', 200: '#0891b2' }, UPLINE = '#7c3aed', SRLINE = '#ea580c', PATLINE = '#0d9488';
+const LAY = { ma20: true, ma50: true, ma120: true, ma200: true, bb: false, tl: true, lt: false, sr: true, pat: true, cross: true, gap: false, sig: true };
+const LAY_NAMES = [['ma20', '20일'], ['ma50', '50일'], ['ma120', '120일'], ['ma200', '200일'], ['bb', '볼린저'], ['cross', '골든·데드'], ['tl', '추세선'], ['lt', '장기선'], ['sr', '지지·저항'], ['pat', '패턴'], ['gap', '갭'], ['sig', '과거 신호']];
+const SUBS = [['vol', '거래량'], ['rsi', 'RSI'], ['macd', 'MACD'], ['cci', 'CCI'], ['mfi', 'MFI'], ['tsi', 'TSI']]; let SUB = 'vol';
+const IND = new WeakMap();   // 봉 자료별 보조지표(다시 그릴 때 재계산하지 않게)
+function indicators(b) { let m = IND.get(b); if (!m) { m = { ma: Object.fromEntries(TA.MAS.map(n => [n, TA.sma(b.c, n)])), bb: TA.bollinger(b.c), rsi: TA.rsiAll(b.c), macd: TA.macdAll(b.c), cci: TA.cci(b), mfi: b.v.length ? TA.mfi(b) : [], tsi: TA.tsi(b.c), cross: TA.crosses(b.c) }; IND.set(b, m); } return m; }
+const MA_COL = { 20: '#d97706', 50: '#db2777', 120: '#65a30d', 200: '#0891b2' }, UPLINE = '#7c3aed', SRLINE = '#ea580c', PATLINE = '#0d9488', LTLINE = '#a16207', BBLINE = '#64748b';
 function parseBars(j) {
   const r = j.chart.result[0], q = r.indicators.quote[0], b = { d: [], o: [], h: [], l: [], c: [], v: [] };
   (r.timestamp || []).forEach((t, i) => { const x = [q.open[i], q.high[i], q.low[i], q.close[i]]; if (x.every(n => typeof n === 'number' && isFinite(n) && n > 0)) { b.d.push(new Date(t * 1000).toISOString().slice(0, 10)); ['o', 'h', 'l', 'c'].forEach((k, n) => b[k].push(+x[n].toFixed(4))); b.v.push(+q.volume[i] || 0); } });
@@ -398,7 +402,7 @@ function parseBars(j) {
 }
 async function loadOHLC(sym, force) {
   const now = Date.now(); if (OHLC_AT[sym] && now - OHLC_AT[sym] < (force ? 60e3 : 15 * 60e3)) return; OHLC_AT[sym] = now;
-  const e = encodeURIComponent(sym), routes = []; if (proxyBase()) routes.push(proxyBase() + `/api/chart?s=${e}&range=5y`); if (localApi()) routes.push(`/api/chart?s=${e}&range=5y`);
+  const e = encodeURIComponent(sym), routes = []; if (proxyBase()) routes.push(proxyBase() + `/api/chart?s=${e}&range=10y`); if (localApi()) routes.push(`/api/chart?s=${e}&range=10y`);
   let got = null; for (const u of routes) { try { got = parseBars(await jget(u, 15000)); break; } catch (x) { } }
   if (got) { OHLC[sym] = got; IDB.set('ohlc:' + sym, got); }
   else { if (!OHLC[sym]) { try { const v = await IDB.get('ohlc:' + sym); if (v) OHLC[sym] = v; } catch (x) { } } OHLC_AT[sym] = now - (routes.length ? 14 : 15) * 60e3; }   // 실패하면 1분 뒤(주소를 아직 못 읽었으면 바로) 다시
@@ -417,23 +421,25 @@ function chartCard(sym, b, A) {
   const chip = (attr, v, on, t) => `<button class="chip" ${attr}="${v}" aria-pressed="${on}">${t}</button>`, act = (attr, v, t, off) => `<button class="chip" ${attr}="${v}"${off ? ' disabled' : ''}>${t}</button>`;
   if (VP.sym !== sym) { VP = { sym, take: RANGE_N[range], back: 0 }; DRAW = null; PEND = null; }
   const mine = ((S.draws || {})[sym] || []).length;
-  return `<div class="card full"><h2>차트 · 기술적 분석 <span class="muted small">선은 최근 1년 기준 · 참고</span></h2>
-  <div class="chips">${Object.keys(RANGE_N).map(r => chip('data-rng', r, !VP.back && VP.take === RANGE_N[r], r)).join('')}</div><div class="chips">${LAY_NAMES.map(([k, n]) => chip('data-lay', k, LAY[k], n)).join('')}</div>
+  return `<div class="card full"><h2>차트 · 기술적 분석 <span class="muted small">선은 규칙으로 자동 · 참고</span></h2>
+  <div class="chips">${Object.keys(RANGE_N).map(r => chip('data-rng', r, !VP.back && VP.take === RANGE_N[r], r)).join('')}</div>
   <canvas id="cv" class="candle" role="img" aria-label="${esc(sym)} 캔들 차트와 추세선"></canvas><div class="small muted" id="cvInfo" aria-live="polite">${drawHint()}</div>
-  <div class="chips" style="margin-top:6px">${act('data-chz', 'in', '＋ 확대')}${act('data-chz', 'out', '－ 축소')}${act('data-chz', 'now', '최신으로')}</div>
-  <div class="chips">${chip('data-draw', 'line', DRAW === 'line', '✎ 추세선 긋기')}${chip('data-draw', 'h', DRAW === 'h', '✎ 수평선 긋기')}${act('data-draw', 'undo', '되돌리기', !mine)}${act('data-draw', 'clear', `내 선 지우기${mine ? ' (' + mine + ')' : ''}`, !mine)}</div>
-  ${b && b.line ? '<p class="small muted" style="margin:6px 0 0">캔들 자료를 받는 중이거나 받지 못해 종가선만 표시합니다. 선 분석은 캔들 자료가 있어야 합니다.</p>' : A ? `<div class="ta-leg small muted">${[20, 50, 200].map(n => `<span><i style="border-color:${MA_COL[n]}"></i>${n}일선</span>`).join('')}<span><i style="border-color:var(--info)"></i>저항 추세선</span><span><i style="border-color:${UPLINE}"></i>지지 추세선</span><span><i style="border-color:${SRLINE};border-top-style:dashed"></i>지지·저항</span><span><i style="border-color:${PATLINE}"></i>패턴</span><span><i style="border-color:var(--ink);border-top-width:3px"></i>내가 그은 선</span><span>▲ 과거 매수 신호</span></div>` : ''}</div>`;
+  <div class="small muted chl">아래 칸</div><div class="chips">${SUBS.map(([k, n]) => chip('data-sub', k, SUB === k, n)).join('')}</div>
+  <div class="small muted chl">차트에 표시</div><div class="chips">${LAY_NAMES.map(([k, n]) => chip('data-lay', k, LAY[k], (MA_COL[k.slice(2)] && k.startsWith('ma') ? `<i class="dot" style="background:${MA_COL[k.slice(2)]}"></i>` : '') + n)).join('')}</div>
+  <div class="small muted chl">확대·선 긋기</div><div class="chips">${act('data-chz', 'in', '＋ 확대')}${act('data-chz', 'out', '－ 축소')}${act('data-chz', 'now', '최신으로')}${chip('data-draw', 'line', DRAW === 'line', '✎ 추세선')}${chip('data-draw', 'h', DRAW === 'h', '✎ 수평선')}${act('data-draw', 'undo', '되돌리기', !mine)}${act('data-draw', 'clear', `내 선 지우기${mine ? ' (' + mine + ')' : ''}`, !mine)}</div>
+  ${b && b.line ? '<p class="small muted" style="margin:6px 0 0">캔들 자료를 받는 중이거나 받지 못해 종가선만 표시합니다. 선 분석은 캔들 자료가 있어야 합니다.</p>' : A ? `<div class="ta-leg small muted"><span><i style="border-color:var(--info)"></i>저항 추세선</span><span><i style="border-color:${UPLINE}"></i>지지 추세선</span><span><i style="border-color:${LTLINE};border-top-width:3px"></i>장기선</span><span><i style="border-color:${SRLINE};border-top-style:dashed"></i>지지·저항</span><span><i style="border-color:${PATLINE}"></i>패턴</span><span><i style="border-color:var(--ink);border-top-width:3px"></i>내 선</span><span>● 골든(위)·데드(아래)</span><span>▲ 과거 매수 신호</span></div>` : ''}</div>`;
 }
 // 과거 확인 결과 한 줄(data/ta_check.json): 같은 규칙의 사건 뒤 오른 비율을 '아무 날'과 비교
 function taHistory(kind, label) {
   const T = TACHECK, k = T && T.ver === TA.VERSION && T.kinds[kind]; if (!k || !k.h20 || !k.h60) return '';
   const p = v => (v * 100).toFixed(0) + '%', d = k.n < 30 ? '횟수가 적어 판단하기 어렵습니다' : Math.max(Math.abs(k.h20.win - k.h20.baseWin), Math.abs(k.h60.win - k.h60.baseWin)) < .03 ? '차이가 거의 없었습니다' : (k.h60.win > k.h60.baseWin ? '아무 날보다 조금 높았습니다' : '아무 날보다 조금 낮았습니다');
-  return `<p class="small muted">과거 ${label} 뒤 오른 비율: 20일 ${p(k.h20.win)}(아무 날 ${p(k.h20.baseWin)}) · 60일 ${p(k.h60.win)}(${p(k.h60.baseWin)}), ${esc(k.n)}회 → ${d}</p>`;
+  const both = k.h60.early != null && k.h60.late != null && k.h20.early != null && k.h20.late != null, same = both && [k.h20.early, k.h20.late, k.h60.early, k.h60.late].every(v => v > 0.015) ? ' (앞·뒤 기간 모두)' : both && Math.abs(k.h60.win - k.h60.baseWin) >= .03 ? ' · 기간에 따라 다름' : '';
+  return `<p class="small muted">과거 ${label} 뒤 오른 비율: 20일 ${p(k.h20.win)}(아무 날 ${p(k.h20.baseWin)}) · 60일 ${p(k.h60.win)}(${p(k.h60.baseWin)}), ${esc(k.n)}회 → ${d}${same}</p>`;
 }
 function taCard(sym, b, A) {
   if (!A) return '';
   const day = i => esc(b.d[i].slice(2)), rel = v => F.pct(v / A.close - 1), row = (name, tag, body, hist) => `<div class="ta-row"><div class="row"><b>${name}</b>${tag}</div>${body}${hist || ''}</div>`, small = t => `<p class="small">${t}</p>`;
-  const m = A.ma, slope = A.ma200prev && m[200] ? (m[200] > A.ma200prev ? '상승' : '하락') : null;
+  const I = indicators(b), L2 = b.c.length - 1, val = a => a[L2], m = A.ma, slope = A.ma200prev && m[200] ? (m[200] > A.ma200prev ? '상승' : '하락') : null;
   const trend = !m[200] || !m[50] ? ['자료 부족', 'mut'] : A.close > m[200] && A.close > m[50] && slope === '상승' ? ['상승 추세', 'good'] : A.close < m[200] && A.close < m[50] ? ['하락 추세', 'bad'] : ['방향 혼재', 'warn'];
   const line = (L, isDown) => {
     const name = isDown ? '내려오는 저항선' : '올라가는 지지선';
@@ -451,16 +457,27 @@ function taCard(sym, b, A) {
   h += pats || row('차트 패턴', pill('해당 없음', 'mut'), small('최근 이중 바닥·이중 천장·헤드앤숄더 조건에 맞는 모양이 없습니다.'));
   if (TA.triangle(A)) h += row('삼각 수렴', pill('진행 중', 'mut'), small(`저항 추세선 ${fmtPx(sym, A.down.now)} 와 지지 추세선 ${fmtPx(sym, A.up.now)} 사이가 좁아지고 있습니다. 어느 쪽으로 벗어날지는 알 수 없습니다.`));
   if (A.gaps.length) h += row('메워지지 않은 갭', pill(A.gaps.length + '개', 'mut'), A.gaps.map(g => small(`${g.up ? '상승' : '하락'} 갭 <b>${fmtPx(sym, g.lo)} ~ ${fmtPx(sym, g.hi)}</b> · ${day(g.i)}`)).join(''));
-  h += row('보조 지표', '', small(`RSI(14) ${rsi} · MACD ${A.macd.up ? '신호선 위' : '신호선 아래'}${A.macd.since != null ? (A.macd.since ? ' (' + A.macd.since + '거래일 전 교차)' : ' (마지막 거래일에 교차)') : ''}${A.volRatio != null ? ' · 마지막 거래량은 20일 평균의 ' + A.volRatio.toFixed(1) + '배' : ''}`));
+  const mas = TA.MAS.map(n => [n, val(I.ma[n])]).filter(x => x[1] != null), up = mas.every((x, i) => !i || mas[i - 1][1] > x[1]), dn = mas.every((x, i) => !i || mas[i - 1][1] < x[1]);
+  h += row('이동평균', pill(mas.length < 4 ? '자료 부족' : up ? '정배열' : dn ? '역배열' : '섞임', up ? 'good' : dn ? 'bad' : 'mut'), small(mas.map(([n, v]) => `${n}일 <b>${fmtPx(sym, v)}</b> (${rel(v)})`).join('<br>')) + small('<span class="muted">정배열은 짧은 선이 긴 선 위에 차례로 있는 상태입니다.</span>'));
+  const cross = f => { for (let i = I.cross.length - 1; i >= 0; i--) if (I.cross[i].f === f) return I.cross[i]; return null; }, cl = cross(50), cs2 = cross(20), cx = (x, s) => x ? `${s}: <b>${x.golden ? '골든크로스' : '데드크로스'}</b> ${day(x.i)} (${L2 - x.i}거래일 전)` : `${s}: 기간 안에 교차 없음`;
+  h += row('골든·데드크로스', cl ? pill(cl.golden ? '50>200' : '50<200', cl.golden ? 'good' : 'bad') : '', small(cx(cl, '장기 50·200일')) + small(cx(cs2, '단기 20·50일')), taHistory('gcLong', '50·200 골든크로스') + taHistory('dcLong', '50·200 데드크로스') + taHistory('gcShort', '20·50 골든크로스') + taHistory('dcShort', '20·50 데드크로스'));
+  const bu = val(I.bb.up), bd = val(I.bb.dn);
+  if (bu != null) { const pb = (A.close - bd) / ((bu - bd) || 1), widths = I.bb.up.slice(-252).map((v, i) => { const k = L2 - 251 + i; return v != null && k >= 0 ? (v - I.bb.dn[k]) / I.bb.mid[k] : null; }).filter(v => v != null), w = (bu - bd) / val(I.bb.mid), wr = widths.filter(v => v <= w).length / (widths.length || 1);
+    h += row('볼린저 밴드 (20일, ±2σ)', pill(pb > 1 ? '위 밴드 밖' : pb < 0 ? '아래 밴드 밖' : pb >= .8 ? '위쪽' : pb <= .2 ? '아래쪽' : '가운데', 'mut'), small(`위 <b>${fmtPx(sym, bu)}</b> · 가운데 ${fmtPx(sym, val(I.bb.mid))} · 아래 <b>${fmtPx(sym, bd)}</b><br>밴드 안 위치 ${(pb * 100).toFixed(0)} (0=아래, 100=위) · 폭 ${(w * 100).toFixed(0)}% (최근 1년 중 ${wr <= .2 ? '좁은 편' : wr >= .8 ? '넓은 편' : '보통'})`), taHistory('bbLow', '아래 밴드 밖에서 안으로 돌아온 날') + taHistory('bbHigh', '위 밴드를 뚫은 날')); }
+  const LT = A.long;
+  if (LT) { const one = (L, isDown) => L ? small(`${L.brk != null ? (isDown ? '돌파한 장기 저항선의 지금 위치' : '이탈한 장기 지지선의 지금 위치') : isDown ? '장기 저항선' : '장기 지지선'} <b>${fmtPx(sym, L.now)}</b> (${rel(L.now)}) · ${day(L.a)}와 ${day(L.z)} ${isDown ? '고점' : '저점'} 연결(주봉) · 닿은 횟수 ${L.touches}${L.brk != null ? ` · <b>${isDown ? '돌파' : '이탈'}</b> ${day(L.brk)}` : ''}`) : small(`${isDown ? '장기 저항선' : '장기 지지선'}: 조건에 맞는 선이 없습니다.`);
+    h += row('장기 추세선', pill(`최근 ${Math.round(LT.weeks / 52)}년`, 'mut'), one(LT.down, true) + one(LT.up, false), taHistory('ltDown', '장기 저항선 돌파') + taHistory('ltUp', '장기 지지선 이탈')); }
+  const num = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d), C = TACHECK && TACHECK.corr;
+  h += row('보조 지표', '', small(`RSI(14) ${rsi}<br>MACD ${val(I.macd.line) > val(I.macd.sig) ? '신호선 위' : '신호선 아래'}${A.macd.since != null ? (A.macd.since ? ' (' + A.macd.since + '거래일 전 교차)' : ' (마지막 거래일에 교차)') : ''}<br>CCI(20) ${num(val(I.cci))} <span class="muted">(±100 밖이면 과열·침체)</span><br>MFI(14) ${num(I.mfi.length ? val(I.mfi) : null)} <span class="muted">(거래량 반영, 80↑ 과열 · 20↓ 침체)</span><br>TSI(25,13) ${num(val(I.tsi.line), 1)} · 신호선 ${num(val(I.tsi.sig), 1)}${A.volRatio != null ? '<br>마지막 거래량은 20일 평균의 ' + A.volRatio.toFixed(1) + '배' : ''}`), taHistory('rsiUp', 'RSI 가 30 위로 올라온 날') + taHistory('mfiUp', 'MFI 가 20 위로 올라온 날') + taHistory('cciUp', 'CCI 가 −100 위로 올라온 날') + taHistory('macdUp', 'MACD 상향 교차') + taHistory('tsiUp', 'TSI 상향 교차') + (C ? `<p class="small muted">지표끼리의 겹침(1=같은 정보): RSI·CCI ${num(C['RSI·CCI'], 2)}, RSI·TSI ${num(C['RSI·TSI'], 2)}, TSI·MACD ${num(C['TSI·MACD'], 2)}, RSI·MFI ${num(C['RSI·MFI'], 2)} → <b>여러 개를 함께 봐도 근거가 늘지 않습니다.</b></p>` : ''));
   const T = TACHECK;
   return h + `<p class="small muted" style="margin:10px 0 0">선은 정해진 규칙(최근 1년의 스윙 고점·저점, 앞뒤 ${TA.K}일)으로 자동으로 긋습니다. 사람이 긋는 선과 다를 수 있고 정답은 하나가 아닙니다.${T && T.ver === TA.VERSION ? ` 과거 확인은 ${esc(T.symbols)}개 종목·ETF, ${esc(T.from.slice(0, 4))}~${esc(T.to.slice(0, 4))}년, 다음 날 종가 매수 기준이며 살아남은 종목 위주라 좋게 보일 수 있습니다.` : ''} <b>선만 보고 방향을 맞힐 근거는 확인되지 않았습니다.</b> 점수에 반영하지 않습니다.</p></div>`;
 }
 const rel2 = (x, base) => F.pct(x / base - 1);
 /* 보이는 구간: take = 봉 수, back = 오른쪽 끝이 최신 봉에서 몇 봉 앞인지(0 이면 최신). 자료가 늘거나 바뀌어도 어긋나지 않는다 */
 let VP = { sym: null, take: 126, back: 0 }, DRAW = null, PEND = null, CHART = null, paintQ = 0;
-const PTRS = new Map(), RANGE_N = { '3M': 63, '6M': 126, '1Y': 252, '2Y': 504 };
+const PTRS = new Map(), RANGE_N = { '3M': 63, '6M': 126, '1Y': 252, '2Y': 504, '5Y': 1260, '10Y': 2520 };
 for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, e => PTRS.delete(e.pointerId));
-const drawHint = () => DRAW === 'h' ? '선을 둘 가격을 한 번 누르세요(고가·저가 근처는 자동으로 맞춥니다)' : DRAW === 'line' ? (PEND ? '두 번째 점을 누르세요' : '첫 번째 점을 누르세요(고가·저가 근처는 자동으로 맞춥니다)') : '옆으로 끌면 날짜 이동 · 두 손가락(마우스 휠)으로 확대 · 누르면 그날 값';
+const drawHint = () => VP.take > 600 && !DRAW ? '긴 기간에서는 이동평균·장기선·큰 교차만 표시합니다 · 옆으로 끌어 이동' : DRAW === 'h' ? '선을 둘 가격을 한 번 누르세요(고가·저가 근처는 자동으로 맞춥니다)' : DRAW === 'line' ? (PEND ? '두 번째 점을 누르세요' : '첫 번째 점을 누르세요(고가·저가 근처는 자동으로 맞춥니다)') : '옆으로 끌면 날짜 이동 · 두 손가락(마우스 휠)으로 확대 · 누르면 그날 값';
 function setView(take, end) {
   if (!CHART) return; const n = CHART.b.c.length; VP.take = Math.round(clamp(take, Math.min(20, n), n)); VP.back = end == null ? 0 : clamp(n - 1 - Math.round(end), 0, n - VP.take);
   document.querySelectorAll('[data-rng]').forEach(x => x.setAttribute('aria-pressed', String(!VP.back && VP.take === RANGE_N[x.dataset.rng])));
@@ -480,8 +497,9 @@ function drawChart(sym, b, A, ev) {
   let drag = null, pinch = null;
   const two = () => { const [p, q] = [...PTRS.values()]; return { d: Math.max(10, Math.hypot(p.x - q.x, p.y - q.y)), x: (p.x + q.x) / 2 }; };
   const showBar = i => {
-    hover = i; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i);
-    $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + (k ? ` · ${k}차 신호일` : ''); paintChart();
+    hover = i; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i), I = indicators(b), n1 = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
+    const sub = SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'cci' ? ' · CCI ' + n1(I.cci[i]) : SUB === 'mfi' ? ' · MFI ' + n1(I.mfi[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : SUB === 'tsi' ? ` · TSI ${n1(I.tsi.line[i], 1)} / ${n1(I.tsi.sig[i], 1)}` : '';
+    $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + sub + (k ? ` · ${k}차 신호일` : ''); paintChart();
   };
   const tap = p => {
     const G = g(), i = G.idx(p.x); if (!DRAW) return showBar(i);
@@ -527,7 +545,7 @@ function paintChart() {
   if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr); if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const n = b.c.length, take = Math.round(clamp(VP.take, Math.min(20, n), n)), end = n - 1 - clamp(VP.back, 0, n - take), s0 = end - take + 1, extra = end === n - 1 ? Math.max(3, Math.round(take * .06)) : 0, cs = getComputedStyle(document.documentElement), col = v => cs.getPropertyValue(v).trim();
-  const good = col('--good'), bad = col('--bad'), mut = col('--mut'), ink = col('--ink'), pl = 4, pr = isKR(sym) ? 56 : 48, pt = 8, pb = 18, vh = b.v.length ? 46 : 0, ph = H - pt - pb - vh;
+  const good = col('--good'), bad = col('--bad'), mut = col('--mut'), ink = col('--ink'), pl = 4, pr = isKR(sym) ? 56 : 48, pt = 8, pb = 18, sub = SUB === 'vol' && !b.v.length ? '' : SUB, vh = !sub ? 0 : sub === 'vol' ? 46 : 74, ph = H - pt - pb - vh, I = indicators(b);
   const slot = (W - pl - pr) / (take + extra), X = i => pl + (i - s0 + .5) * slot, lo = Math.log(minOf(b.l.slice(s0, end + 1)) * .97), hi = Math.log(maxOf(b.h.slice(s0, end + 1)) * 1.03), Y = v => pt + (1 - (Math.log(v) - lo) / (hi - lo)) * ph, inv = y => Math.exp(lo + (1 - (y - pt) / ph) * (hi - lo));
   const label = v => v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 100 ? v.toFixed(0) : v.toFixed(v >= 10 ? 1 : 2), taken = [], tag = (v, color) => { const y0 = clamp(Y(v), pt + 7, pt + ph - 7); let y = y0; for (let k = 0; k < 4 && taken.some(t => Math.abs(t - y) < 17); k++) { const t = taken.find(t => Math.abs(t - y) < 17); y = t + (y0 > t ? 17 : -17); } if (Math.abs(y - y0) > 34 || y < pt + 7 || y > pt + ph - 7 || taken.some(t => Math.abs(t - y) < 16)) return; taken.push(y); g.fillStyle = color; g.fillRect(W - pr + 1, y - 8, pr - 1, 16); g.fillStyle = col('--card'); g.fillText(label(v), W - pr + 4, y + 4); };
   const day = new Map(b.d.map((d, i) => [d, i])), idxOf = d => { if (day.has(d)) return day.get(d); let a = 0, z = n - 1, r = null; while (a <= z) { const m = (a + z) >> 1; if (b.d[m] <= d) { r = m; a = m + 1; } else z = m - 1; } return r; };
@@ -535,22 +553,34 @@ function paintChart() {
   cv._geo = { W, pl, pr, pt, ph, slot, s0, end, Y, inv, sig, idx: x => clamp(Math.round(s0 + (x - pl) / slot - .5), s0, end) };
   g.font = CFONT; g.lineWidth = 1; g.strokeStyle = col('--line'); g.fillStyle = mut;
   for (let k = 0; k <= 4; k++) { const v = Math.exp(lo + (hi - lo) * k / 4), y = Y(v); g.beginPath(); g.moveTo(pl, y); g.lineTo(W - pr, y); g.stroke(); g.fillText(label(v), W - pr + 4, y + 4); }
-  const path = f => { g.beginPath(); let on = false; for (let i = s0; i <= end; i++) { const v = f(i); if (v == null) { on = false; continue; } on ? g.lineTo(X(i), Y(v)) : (g.moveTo(X(i), Y(v)), on = true); } g.stroke(); };
+  const path = f => { g.beginPath(); let on = false; for (let i = s0; i <= end; i++) { const v = f(i); if (v == null || !(v > 0)) { on = false; continue; } on ? g.lineTo(X(i), Y(v)) : (g.moveTo(X(i), Y(v)), on = true); } g.stroke(); };
   const seg = (x1, y1, x2, y2, dash) => { g.setLineDash(dash || []); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]); }, dot = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); };
   const words = (t, x, y, color, align) => { g.font = 'bold ' + CFONT; g.textAlign = align || 'center'; g.lineWidth = 3; g.strokeStyle = col('--card'); g.strokeText(t, x, y); g.fillStyle = color; g.fillText(t, x, y); g.textAlign = 'left'; g.font = CFONT; };
+  const far = take > 600, near = far ? null : A;   // 2년이 넘는 화면에서는 단기 선·패턴·신호를 감추고 이동평균·장기선·큰 교차만
   g.save(); g.beginPath(); g.rect(pl, pt, W - pl - pr, ph); g.clip();
-  if (A && LAY.gap) for (const q of A.gaps) { if (q.i > end) continue; const x = X(Math.max(s0, q.i - 1)); g.globalAlpha = .16; g.fillStyle = q.up ? good : bad; g.fillRect(x, Y(q.hi), W - pr - x, Math.max(2, Y(q.lo) - Y(q.hi))); g.globalAlpha = 1; }
+  if (near && LAY.gap) for (const q of A.gaps) { if (q.i > end) continue; const x = X(Math.max(s0, q.i - 1)); g.globalAlpha = .16; g.fillStyle = q.up ? good : bad; g.fillRect(x, Y(q.hi), W - pr - x, Math.max(2, Y(q.lo) - Y(q.hi))); g.globalAlpha = 1; }
   if (b.line) { g.strokeStyle = ink; g.lineWidth = 1.6; path(i => b.c[i]); }
   else { const bw = Math.max(1, Math.min(14, slot * .68)); for (let i = s0; i <= end; i++) { const up = b.c[i] >= b.o[i], x = X(i); g.strokeStyle = g.fillStyle = up ? good : bad; g.lineWidth = 1; seg(x, Y(b.h[i]), x, Y(b.l[i])); if (slot >= 1.8) { const y = Y(Math.max(b.o[i], b.c[i])); g.fillRect(x - bw / 2, y, bw, Math.max(1, Y(Math.min(b.o[i], b.c[i])) - y)); } } }
-  if (LAY.ma) for (const p of b.line ? [200] : [20, 50, 200]) { const a = E.sma(b.c, p); g.strokeStyle = MA_COL[p]; g.lineWidth = 1.3; path(i => a[i]); }
-  if (A && LAY.sr) { g.strokeStyle = SRLINE; g.lineWidth = 1.2; for (const q of A.levels.sup.concat(A.levels.res)) seg(X(clamp(q.first, s0, end)), Y(q.p), W - pr, Y(q.p), [5, 4]); }
-  if (A && LAY.tl) for (const [L, color, px, word] of [[A.down, col('--info'), b.h, '돌파'], [A.up, UPLINE, b.l, '이탈']]) {
+  if (LAY.bb) { const { up, dn, mid } = I.bb; g.globalAlpha = .08; g.fillStyle = BBLINE; g.beginPath(); let on = false; for (let i = s0; i <= end; i++) { if (up[i] == null) continue; on ? g.lineTo(X(i), Y(up[i])) : (g.moveTo(X(i), Y(up[i])), on = true); } for (let i = end; i >= s0; i--) if (dn[i] != null) g.lineTo(X(i), Y(Math.max(dn[i], 1e-9))); g.fill(); g.globalAlpha = 1; g.strokeStyle = BBLINE; g.lineWidth = 1; path(i => up[i]); path(i => dn[i] > 0 ? dn[i] : null); g.setLineDash([3, 3]); path(i => mid[i]); g.setLineDash([]); }
+  for (const p of TA.MAS) if (LAY['ma' + p]) { const a = I.ma[p]; g.strokeStyle = MA_COL[p]; g.lineWidth = 1.3; path(i => a[i]); }
+  if (near && LAY.sr) { g.strokeStyle = SRLINE; g.lineWidth = 1.2; for (const q of A.levels.sup.concat(A.levels.res)) seg(X(clamp(q.first, s0, end)), Y(q.p), W - pr, Y(q.p), [5, 4]); }
+  if (near && LAY.tl) for (const [L, color, px, word] of [[A.down, col('--info'), b.h, '돌파'], [A.up, UPLINE, b.l, '이탈']]) {
     if (!L || L.a > end) continue; const from = Math.max(s0, L.a), stop = clamp(L.brk != null ? L.brk : n - 1, from, end); g.strokeStyle = color; g.lineWidth = 2;
     seg(X(from), Y(L.at(from)), X(stop), Y(L.at(stop))); g.lineWidth = 1.4; seg(X(stop), Y(L.at(stop)), X(end + extra), Y(L.at(end + extra)), [4, 4]);
     g.lineWidth = 1.6; for (const i of L.pts) if (i >= s0 && i <= end) { dot(X(i), Y(px[i]), 3.5); g.stroke(); }
     if (L.brk != null && L.brk >= s0 && L.brk <= end) { g.fillStyle = color; dot(X(L.brk), Y(b.c[L.brk]), 4.5); g.fill(); words(word, X(L.brk) - 7, Y(b.c[L.brk]) - 6, color, 'right'); }
   }
-  if (A && LAY.pat) A.patterns.forEach(P => {
+  if (A && A.long && (LAY.lt || take >= 500)) for (const [L, px, name] of [[A.long.down, b.h, '장기 저항'], [A.long.up, b.l, '장기 지지']]) {
+    if (!L || L.a > end) continue; const from = Math.max(s0, L.a), to = end + extra; g.strokeStyle = LTLINE; g.lineWidth = 2.6; const stop = clamp(L.brk != null ? L.brk : to, from, to);
+    seg(X(from), Y(L.at(from)), X(stop), Y(L.at(stop))); if (stop < to) { g.lineWidth = 1.6; seg(X(stop), Y(L.at(stop)), X(to), Y(L.at(to)), [7, 4]); }
+    g.lineWidth = 1.8; for (const i of [L.a, L.z]) if (i >= s0 && i <= end) { dot(X(i), Y(px[i]), 5); g.stroke(); }
+    const yl = Y(L.at(Math.min(end, Math.max(s0, Math.round((from + end) / 2))))); if (yl > pt + 12 && yl < pt + ph - 4) words(name, X(Math.round((from + end) / 2)), yl - 5, LTLINE);
+  }
+  if (LAY.cross) for (const x of I.cross) {
+    if (x.i < s0 || x.i > end || (x.f === 20 && take > 300) || (take > 1300)) continue; const y = Y(I.ma[x.s][x.i]), r = x.f === 50 ? 6 : 4; g.fillStyle = x.golden ? good : bad; g.strokeStyle = col('--card'); g.lineWidth = 1.5; dot(X(x.i), y, r); g.fill(); g.stroke();
+    if (x.f === 50) words(x.golden ? '골든' : '데드', X(x.i), y + (x.golden ? -10 : 18), x.golden ? good : bad);
+  }
+  if (near && LAY.pat) A.patterns.forEach(P => {
     const last = P.pts[P.pts.length - 1]; if (P.pts[0] > end || last < s0) return; g.strokeStyle = PATLINE; g.lineWidth = 2;
     g.beginPath(); P.pts.forEach((i, k) => { k ? g.lineTo(X(i), Y(P.prices[k])) : g.moveTo(X(i), Y(P.prices[k])); }); g.stroke();
     const stop = Math.min(end + extra, P.broke != null ? P.broke : n - 1 + extra); g.lineWidth = 1.4; seg(X(P.pts[1]), Y(P.neck(P.pts[1])), X(stop), Y(P.neck(stop)), [6, 3]);
@@ -562,12 +592,21 @@ function paintChart() {
     else { const i = idxOf(q.d1), j = idxOf(q.d2); if (i == null || j == null || i === j) continue; const m = (Math.log(q.p2) - Math.log(q.p1)) / (j - i), f = k => Math.exp(Math.log(q.p1) + m * (k - i)), r = end + extra; if (r > i) seg(X(i), Y(q.p1), X(r), Y(f(r))); dot(X(i), Y(q.p1), 3); g.fill(); dot(X(j), Y(q.p2), 3); g.fill(); }
   }
   if (PEND) { const i = idxOf(PEND.d); if (i != null) { g.strokeStyle = ink; g.lineWidth = 2; dot(X(i), Y(PEND.p), 6); g.stroke(); } }
-  if (LAY.sig) { const colk = { 1: '#60a5fa', 2: '#34d399', 3: '#f59e0b' }; for (const [i, k] of sig) { const x = X(i), y = Math.min(pt + ph - 9, Y(b.l[i]) + 5); g.fillStyle = colk[k]; g.strokeStyle = ink; g.lineWidth = .6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y + 8); g.lineTo(x + 5, y + 8); g.closePath(); g.fill(); g.stroke(); } }
+  if (LAY.sig && !far) { const colk = { 1: '#60a5fa', 2: '#34d399', 3: '#f59e0b' }; for (const [i, k] of sig) { const x = X(i), y = Math.min(pt + ph - 9, Y(b.l[i]) + 5); g.fillStyle = colk[k]; g.strokeStyle = ink; g.lineWidth = .6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y + 8); g.lineTo(x + 5, y + 8); g.closePath(); g.fill(); g.stroke(); } }
   g.restore();
-  if (vh) { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; g.fillStyle = mut; g.fillText('거래량', pl + 2, pt + ph + 12); }
+  if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; g.fillStyle = mut; g.fillText('거래량', pl + 2, pt + ph + 12); }
+  else if (sub) {   // 보조지표 칸: 선 1~2개, 기준선, 막대(MACD)
+    const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, mfi: { a: [I.mfi], lv: [20, 80], lo: 0, hi: 100, n: 'MFI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(20)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, tsi: { a: [I.tsi.line, I.tsi.sig], lv: [0], n: 'TSI(25,13,7)' } }[sub];
+    let mn = spec.lo, mx = spec.hi; if (mn == null) { mn = Math.min(...spec.lv); mx = Math.max(...spec.lv); for (let i = s0; i <= end; i++) for (const a of spec.a.concat(spec.bar ? [spec.bar] : [])) if (a[i] != null) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); } if (mn === mx) mx = mn + 1; }
+    const Z = v => top + (1 - (v - mn) / (mx - mn)) * hh; g.strokeStyle = col('--line'); g.lineWidth = 1; seg(pl, top - 3, W - pr, top - 3);
+    for (const v of spec.lv) { g.strokeStyle = mut; g.globalAlpha = .6; seg(pl, Z(v), W - pr, Z(v), [3, 3]); g.globalAlpha = 1; g.fillStyle = mut; g.fillText(String(v), W - pr + 4, Z(v) + 4); }
+    if (spec.bar) { const bw = Math.max(1, Math.min(14, slot * .6)); g.globalAlpha = .45; for (let i = s0; i <= end; i++) { const v = spec.bar[i]; if (v == null) continue; g.fillStyle = v >= 0 ? good : bad; g.fillRect(X(i) - bw / 2, Math.min(Z(v), Z(0)), bw, Math.max(1, Math.abs(Z(v) - Z(0)))); } g.globalAlpha = 1; }
+    spec.a.forEach((a, k) => { g.strokeStyle = k ? '#d97706' : col('--info'); g.lineWidth = 1.4; g.beginPath(); let on = false; for (let i = s0; i <= end; i++) { if (a[i] == null) { on = false; continue; } on ? g.lineTo(X(i), Z(a[i])) : (g.moveTo(X(i), Z(a[i])), on = true); } g.stroke(); });
+    const last = spec.a[0][end]; words(spec.n + (last == null ? '' : ' ' + (Math.abs(last) >= 100 ? last.toFixed(0) : last.toFixed(1))), pl + 2, top + 9, mut, 'left');
+  }
   tag(b.c[end], end === n - 1 ? (b.c[n - 1] >= b.c[n - 2] ? good : bad) : mut);   // 오른쪽 끝 가격을 먼저 놓고, 다른 가격표는 겹치지 않게 밀어 놓는다
   for (const q of (S.draws || {})[sym] || []) if (q.t === 'h' && Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, ink);
-  if (A && LAY.sr) for (const q of A.levels.sup.concat(A.levels.res).sort((x, y) => Math.abs(x.p - b.c[end]) - Math.abs(y.p - b.c[end]))) if (Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, SRLINE);
+  if (near && LAY.sr) for (const q of A.levels.sup.concat(A.levels.res).sort((x, y) => Math.abs(x.p - b.c[end]) - Math.abs(y.p - b.c[end]))) if (Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, SRLINE);
   g.fillStyle = mut; g.fillText(b.d[s0], pl, H - 4); g.textAlign = 'right'; g.fillText(b.d[end], W - pr, H - 4); g.textAlign = 'center'; g.fillText(b.d[s0 + (take >> 1)].slice(5), X(s0 + (take >> 1)), H - 4); g.textAlign = 'left';
   if (hover != null && hover >= s0 && hover <= end) { g.strokeStyle = mut; g.lineWidth = 1; seg(X(hover), pt, X(hover), pt + ph + vh, [3, 3]); seg(pl, Y(b.c[hover]), W - pr, Y(b.c[hover]), [3, 3]); }
 }
@@ -751,7 +790,7 @@ function vMarket() {
   else h += `<p class="muted small">CNN 지수를 지금은 읽지 못해 자체 공포지수를 씁니다.</p>`;
   h += `</div>`;
   h += `<div class="card full"><h2>주요 시장 데이터 <span class="muted small">Yahoo Finance(지연 가능) · 눌러서 추이</span></h2><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${mktTable().map(([nm, s, v]) => v ? `<tr class="click" data-dt="px:${esc(s)}"><td>${esc(nm)} <span class="muted small">›</span></td><td class="n">${v.last >= 1000 ? v.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.last.toFixed(2)}</td>${[v.d1, v.m1, v.m3].map(x => `<td class="n ${cls(x)}">${v.y ? (x >= 0 ? '+' : '') + x.toFixed(2) + '%p' : F.pct(x)}</td>`).join('')}</tr>` : '').join('')}${macroRows()}</tbody></table></div></div>`;
-  h += cotCard() + idxOptCard();
+  h += ctaCard() + levMarketCard() + cotCard() + idxOptCard();
   h += earnScheduleCard() + calCard();
   el.innerHTML = h;
 }
@@ -797,13 +836,13 @@ function alertCard(sym) {
 
 /* ───────── 설정 ───────── */
 function verifyCard() {
-  let h = `<div class="card"><h2>신호 검증 요약 <span class="muted small">과거에 이 규칙대로였다면</span></h2>`;
+  let h = `<h3>이 기기의 신호 검증 <span class="muted small">과거에 이 규칙대로였다면</span></h3>`;
   if (btBusy) h += `<div class="progress"><i id="btBar" style="width:${btProg * 100}%"></i></div><div class="small muted" id="btMsg">${esc(btMsg)}</div>`;
   else if (RES) {
     const n = RES.neutral?.lens?.C?.h?.[60], o = RES.lens?.C?.oos?.h?.[60], s = RES.lens?.C?.sim?.avg;
     h += `<dl class="kv">${n ? `<dt>신호 후 60일 상승 비율(지수·섹터 ETF)</dt><dd><b>${F.p0(n.win)}</b> <span class="muted small">아무 날 ${F.p0(n.baseWin)}</span></dd>` : ''}${o ? `<dt>내 종목군(보정에 안 쓴 기간)</dt><dd><b>${F.p0(o.win)}</b> <span class="muted small">아무 날 ${F.p0(o.baseWin)}</span></dd>` : ''}${s ? `<dt>규칙 매매 연수익 / 최대낙폭</dt><dd>${F.pct(s.cagr, 0)} / ${F.pct(s.mdd, 0)}</dd><dt>그냥 보유 연수익 / 최대낙폭</dt><dd>${F.pct(s.bhCagr, 0)} / ${F.pct(s.bhMdd, 0)}</dd>` : ''}<dt>매도(익절) 규칙</dt><dd>${params().trim === false ? '성과가 낮아 쓰지 않음' : '사용'}</dd></dl><p class="small muted" style="margin:8px 0 0">${new Date(RES.at).toLocaleDateString('ko-KR')} 계산. 상승한 종목 위주라 실제보다 좋아 보일 수 있고, 과거 성과는 미래를 보장하지 않습니다.</p>`;
   } else h += '<p class="muted small" style="margin:0">시세가 모이면 자동으로 계산합니다.</p>';
-  return h + `<div class="row" style="margin-top:8px"><button class="btn sm" id="btRun" ${btBusy ? 'disabled' : ''}>${btBusy ? '계산 중…' : '다시 계산'}</button></div></div>`;
+  return h + `<div class="row" style="margin-top:8px"><button class="btn sm" id="btRun" ${btBusy ? 'disabled' : ''}>${btBusy ? '계산 중…' : '다시 계산'}</button></div>`;
 }
 // 자체 검증(tools/selfcheck.py)과 과거 확인 연구 결과
 let CHK = null, STUDY = null, chkAt = 0;
@@ -815,7 +854,7 @@ async function loadCheck() {
 }
 function checkCard() {
   loadCheck(); const p = v => v == null ? '–' : (v * 100).toFixed(0) + '%', pp = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%p';
-  let h = `<div class="card"><h2>자동 검증 <span class="muted small">매일 스스로 점검 · 서버에서 실행</span></h2>`;
+  let h = `<div class="card"><h2>검증 <span class="muted small">매일 서버가 점검 · 과거 확인</span></h2>`;
   if (!CHK) h += '<p class="muted small" style="margin:0">아직 검증 결과가 없거나 불러오는 중입니다.</p>';
   else {
     const fail = CHK.checks.filter(c => !c.ok), item = c => `<div class="row small" style="padding:5px 0;flex-wrap:nowrap;align-items:flex-start">${pill(c.ok ? (c.kind === 'skip' ? '생략' : '통과') : '문제', c.ok ? (c.kind === 'skip' ? 'mut' : 'good') : 'bad')}<span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(c.name)}<span class="muted"> — ${esc(c.detail)}</span></span></div>`;
@@ -827,14 +866,14 @@ function checkCard() {
   const S0 = STUDY, E0 = EMCHK && EMCHK.horizons;
   if (S0 || E0) h += `<h3>과거 자료로 확인한 정확도</h3><dl class="kv">${E0 ? `${[['1d', '1일'], ['1w', '1주'], ['4w', '4주']].map(([k, n]) => `<dt>예상 범위 안(${n})</dt><dd>${p(E0[k] && E0[k].in1)}</dd>`).join('')}<dt>감마 계산 오차(중앙값)</dt><dd>${(EMCHK.gamma.medianAbs * 100).toFixed(1)}%</dd>` : ''}${S0 ? `<dt>신호 60일 초과수익 ~${esc(+S0.split.slice(0, 4) - 1)}</dt><dd>${pp(S0.current.train.excess)}</dd><dt>신호 60일 초과수익 ${esc(S0.split.slice(0, 4))}~</dt><dd>${pp(S0.current.test.excess)}</dd><dt class="small">└ 95% 구간</dt><dd class="small muted">${pp(S0.currentCI[0])} ~ ${pp(S0.currentCI[1])}</dd><dt>개선 후보 시험</dt><dd>${esc(S0.tried)}개 중 채택 ${S0.adopt ? 1 : 0}개</dd>` : ''}</dl>`;
   if (S0) h += `<p class="small muted" style="margin:6px 0 0"><b>${S0.currentCI[0] > 0 ? '신호의 우위가 최근 구간에서 확인됩니다.' : '매수 신호가 ‘아무 날’보다 낫다는 것은 통계적으로 확실하지 않습니다(95% 구간에 0 포함).'}</b> 개선 후보는 앞 구간에서 하나를 고른 뒤 뒤 구간에서 확실히 나을 때만 채택합니다. 상승한 종목 위주라 좋게 보일 수 있습니다.</p>`;
-  return h + '</div>';
+  return h + verifyCard() + '</div>';
 }
 function vSet() {
   const st = S.settings, f = freshness(); let h = '';
   h += `<div class="card"><h2>데이터 상태 <span class="pill ${f.k === 'ok' ? 'good' : f.k === 'warn' ? 'warn' : 'bad'}">${f.k === 'ok' ? '정상' : f.k === 'warn' ? '지연' : '오래됨'}</span></h2><p class="small muted" style="margin:0 0 8px">${esc(f.d)}</p><div class="row"><button class="btn pri" id="btnNow">지금 새로고침</button><label class="chk" style="padding:0"><input type="checkbox" id="oAuto" ${st.auto ? 'checked' : ''}><span>자동 갱신</span></label></div></div>`;
   h += `<div class="card"><h2>내 매매 기준</h2><div class="form"><label class="f">목표 현금 비중 %<input id="cCash" inputmode="decimal" value="${st.cashTarget}"></label><label class="f">최소 유지 현금 %<input id="cRes" inputmode="decimal" value="${st.reserve}"></label><label class="f">1차 사용 %<input id="cT1" inputmode="decimal" value="${st.tranche[0]}"></label><label class="f">2차 %<input id="cT2" inputmode="decimal" value="${st.tranche[1]}"></label><label class="f">3차 %<input id="cT3" inputmode="decimal" value="${st.tranche[2]}"></label><label class="f">단일 종목 최대 %<input id="cMaxP" inputmode="decimal" value="${st.maxPos}"></label><label class="f">레버리지 합계 한도 %<input id="cMaxL" inputmode="decimal" value="${st.maxLev}"></label><label class="f">테마<select id="cTheme">${[['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(([v, t]) => `<option value="${v}" ${st.theme === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
   <label class="chk"><input type="checkbox" id="oNotify" ${st.notify ? 'checked' : ''}><span>새 매수 신호 알림 (앱을 열어 둔 동안)</span></label><div class="row"><button class="btn pri" id="cSave">저장</button><button class="btn" id="cReset">기본값</button></div></div>`;
-  h += verifyCard() + checkCard();
+  h += checkCard();
   h += `<div class="card"><h2>앱 · 백업</h2><dl class="kv"><dt>현재 버전</dt><dd>${esc(APP_V || '확인 중')}</dd></dl><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnUpd">업데이트 확인</button><button class="btn sm" id="btnHard">캐시 비우고 새로고침</button><button class="btn sm" id="bkExp">백업 내보내기</button><button class="btn sm" id="bkImp">백업 불러오기</button>${window.__pwa ? '<button class="btn sm pri" id="pwaInstall">홈 화면에 설치</button>' : ''}<a class="btn sm" href="guide.html" style="text-decoration:none">사용 설명서</a></div><input type="file" id="bkFile" accept=".json" hidden><p class="small muted">보유·기록은 이 기기에만 저장됩니다.</p></div>`;
   $('#v-set').innerHTML = h;
 }
@@ -860,7 +899,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.padd) { const [s, nm] = t.dataset.padd.split('|'); return addWatch(s, null, nm); } if (t.dataset.psr) { const x = SR[+t.dataset.psr]; return x && addWatch(x.sym, x.type, x.name); }
   if (t.dataset.v) return go(t.dataset.v);
   if (t.dataset.go) return go('stock', t.dataset.go);
-  if (t.dataset.sym) { curSym = t.dataset.sym; hover = null; return render(); } if (t.dataset.rng) { range = t.dataset.rng; hover = null; VP.take = RANGE_N[range]; VP.back = 0; return render(); } if (t.dataset.lay) { LAY[t.dataset.lay] = !LAY[t.dataset.lay]; return render(); } if (t.dataset.chz) return chartButton('chz', t.dataset.chz); if (t.dataset.draw) return chartButton('draw', t.dataset.draw);
+  if (t.dataset.sym) { curSym = t.dataset.sym; hover = null; return render(); } if (t.dataset.rng) { range = t.dataset.rng; hover = null; VP.take = RANGE_N[range]; VP.back = 0; return render(); } if (t.dataset.lay) { LAY[t.dataset.lay] = !LAY[t.dataset.lay]; return render(); } if (t.dataset.sub) { SUB = t.dataset.sub; return render(); } if (t.dataset.chz) return chartButton('chz', t.dataset.chz); if (t.dataset.draw) return chartButton('draw', t.dataset.draw);
   if ('close' in t.dataset) return closeModal(); if (t.dataset.edith) return holdForm(t.dataset.edith);
   if (t.id === 'fresh' || t.id === 'btnSet') { go('set'); return; }
   if (t.dataset.delsym) return removeWatch(t.dataset.delsym);

@@ -54,6 +54,9 @@ function dtSeries(key) {
   }
   if (k === 'sv') { const d0 = POS[posFile(a)], r = (d0 && d0.shortVol || []).filter(x => x[2] > 0); if (r.length < 2) return null; return mk(a + ' · 일별 공매도 거래 비중', r.map(x => x[0]), r.map(x => x[1] / x[2] * 100), { desc: '하루 거래 중 공매도로 체결된 비율입니다(FINRA 장외 보고 기준). 시장조성자 거래도 포함되어 숏 포지션 규모와는 다릅니다.', unit: '%', mode: 'abs', dec: 1, src: 'FINRA 일별 공매도 거래량' }); }
   if (k === 'kr') { const d0 = POS[posFile(a)], r = d0 && d0.kr; if (!r || r.length < 2) return null; const i = { ind: 1, inst: 2, frgn: 3 }[b], nm = { ind: '개인', inst: '기관', frgn: '외국인' }[b]; if (!i) return null; let s = 0; return mk(a + ' · ' + nm + ' 누적 순매수(주)', r.map(x => x[0]), r.map(x => (s += x[i] || 0)), { desc: '수집 기간 첫날부터 더한 순매수 수량입니다. 올라가면 계속 사는 중, 내려가면 파는 중입니다.', unit: '', mode: 'abs', dec: 0, src: '네이버 금융' }); }
+  if (k === 'cta') { const m = ctaCalc(a); if (!m) return null; const ix = m.idx.map((v, i) => v == null ? -1 : i).filter(i => i >= 0); return mk('CTA 추정 순포지션 · ' + ((CTA_MKTS.find(x => x[0] === a) || [a, a])[1]), ix.map(i => m.d[i]), ix.map(i => m.idx[i]), { desc: '가격으로 계산한 추세추종 모형 값입니다(실제 보유 아님). +면 순매수, −면 순매도 쪽이며 100 은 최근 5년 중 가장 큰 크기입니다.', unit: '', mode: 'abs', dec: 0, src: '앱 자체 계산(Yahoo 가격)' }); }
+  if (k === 'margin') { const m = POS.leverage && POS.leverage.margin; if (!m || m.length < 24) return null; return mk('미국 신용융자 잔고(십억 달러)', m.map(x => x[0] + '-01'), m.map(x => x[1] / 1000), { desc: '증권사에서 돈을 빌려 산 잔액입니다(월말 기준). 빠르게 늘면 빚을 낸 투자가 많아진 것이고, 급감은 강제 청산과 함께 나타나곤 합니다.', unit: '', mode: 'pct', dec: 0, src: 'FINRA 신용융자 통계(월간)' }); }
+  if (k === 'lev') { const s = POS.leverage && POS.leverage.sets && POS.leverage.sets[a]; if (!s) return null; const x = levStat(s); return mk(a + ' · 레버리지 ETF 상승형 거래 비중', s.rows.map(r => r[0]), x.ma.map(v => v * 100), { desc: '상승형 ETF 거래대금 ÷ (상승형+하락형), 배수 반영 5일 평균입니다. 보유 잔고가 아니라 거래입니다.', unit: '%', mode: 'abs', dec: 0, src: 'Yahoo Finance 일봉' }); }
   if (k === 'cot') { const m = POS.cot && POS.cot.markets && POS.cot.markets[a]; if (!m) return null; const g = COT_GROUPS.find(x => x[0] === b); if (!g) return null; return mk(m.name + ' · ' + g[1] + ' 순포지션(롱−숏)', m.hist.map(x => x.d), m.hist.map(x => x[b][0] - x[b][1]), { desc: g[2] + '. 롱 계약에서 숏 계약을 뺀 값입니다(화요일 기준, 금요일 발표). 헤지 목적의 숏도 포함됩니다.', unit: '', mode: 'abs', dec: 0, src: 'CFTC TFF 주간 보고서' }); }
   if (!MK && ['fear', 'vixts', 'breadth', 'qdd'].includes(k)) return null;
   if (k === 'fear') { const ix = MK.d.map((_, i) => i).filter(i => MK.fear[i] != null); const m = DT_DESC.fear; return mk(m[0], ix.map(i => MK.d[i]), ix.map(i => MK.fear[i]), { desc: m[1], unit: m[2], mode: 'abs', dec: 0, src: '앱 자체 계산(가격 기반)', band: [[0, 25, '탐욕'], [25, 45, '탐욕 우세'], [45, 55, '중립'], [55, 75, '공포'], [75, 100, '극단적 공포']] }); }
@@ -90,8 +93,11 @@ const DT_RNG = [['1개월', 30], ['3개월', 91], ['6개월', 182], ['1년', 365
 function openDetail(key) {
   DT = { key, rng: '1년', hover: null };
   if (key.startsWith('cnnp:')) return openModal(dtCnnPart(key.slice(5)));
-  const s = dtSeries(key); if (!s) return openModal(`<h2>상세 보기</h2><div class="empty">이 항목의 이력 데이터가 아직 없습니다.</div><button class="btn" data-close>닫기</button>`);
-  DT_CUR = s; openModal(dtHTML(s)); dtAfter();
+  const none = msg => openModal(`<h2>상세 보기</h2><div class="empty">${msg}</div><button class="btn" data-close>닫기</button>`);
+  try {
+    const s = dtSeries(key); if (!s) return none('이 항목의 이력 데이터가 아직 없습니다.');
+    DT_CUR = s; openModal(dtHTML(s)); dtAfter();
+  } catch (e) { console.error(e); none('이 항목의 자료 형식이 올바르지 않아 표시할 수 없습니다.'); }   // 깨진 자료로 화면이 멈추지 않게
 }
 function dtRange() { const r = DT_RNG.find(x => x[0] === DT.rng); return r ? r[1] : 365; }
 function dtAfter() { const cv = $('#dtCv'); if (cv && DT_CUR) dtDraw(cv, DT_CUR, dtRange()); }
@@ -152,9 +158,8 @@ function valCard(sym) {
   const row = (name, val, tone, note, dtk, spark) => `<${dtk ? 'button data-dt="' + esc(dtk) + '"' : 'div'} class="sig" style="grid-template-columns:1fr auto;width:100%;${dtk ? 'background:none;border:0;border-bottom:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer' : ''}"><div><div>${name}${dtk ? ' <span class="muted small">›</span>' : ''}</div><div class="small muted">${note}</div>${spark ? '<div style="margin-top:4px">' + wkSpark(spark, true, true) + '</div>' : ''}</div><div class="right"><b>${val}</b>${tone ? '<div>' + pill(tone[0], tone[1]) + '</div>' : ''}</div></${dtk ? 'button' : 'div'}>`;
   const T = (v, good, bad, lowGood) => v == null || !isFinite(v) ? null : lowGood ? (v <= good ? ['기준 이하', 'mut'] : v >= bad ? ['기준 이상', 'mut'] : ['중간', 'mut']) : (v >= good ? ['기준 이상', 'mut'] : v <= bad ? ['기준 이하', 'mut'] : ['중간', 'mut']);   // 일반적 기준과의 위치일 뿐 좋고 나쁨의 판정이 아님(업종마다 다름)
   let h = `<div class="card"><h2>투자지표 <span class="muted small">업종마다 기준이 다름 · 점수에는 반영하지 않는 참고 정보</span></h2>`;
-  h += `<h3 style="margin-top:4px">추세·타이밍 <span class="muted small">(가격 기반)</span></h3>${row('고점(52주) 대비', pc(B.dd[i]), B.dd[i] <= -.2 ? ['눌림', 'good'] : null, '많이 빠질수록 분할 매수 구간(레버리지는 기초지수 환산)')}${row('200일선 이격', pc(B.dev200[i]), B.dev200[i] >= .25 ? ['과열', 'warn'] : B.dev200[i] <= -.1 ? ['아래', 'good'] : null, '200일 이동평균 대비 현재가 위치')}${row('주봉 RSI', fm(B.rW[i]), B.rW[i] >= 70 ? ['과열', 'warn'] : B.rW[i] <= 40 ? ['침체', 'good'] : null, '70↑ 과열 · 40↓ 침체')}${row('일봉 RSI', fm(B.rD[i]), B.rD[i] >= 70 ? ['과열', 'warn'] : B.rD[i] <= 30 ? ['과매도', 'good'] : null, '30↓ 과매도 · 70↑ 과매수')}`;
   const v = valCalc(sym);
-  if (w.type === 'etf' && !v.has) { h += `<p class="small muted" style="margin:10px 0 0">ETF는 개별 기업의 재무지표(PER·ROE 등)가 없어 가격 기반 지표만 표시합니다.</p></div>`; return h; }
+  if (w.type === 'etf' && !v.has) return '';   // ETF 는 재무지표가 없다(가격 지표는 신호 근거·차트에 있음)
   if (!v.has) { h += `<p class="small muted" style="margin:10px 0 0">${proxyBase() ? '재무 데이터를 불러오는 중이거나, 이 종목은 야후에 재무 자료가 없습니다.' : '재무 데이터를 받을 실시간 워커 주소가 없어 표시하지 못했습니다.'}</p></div>`; return h; }
   const cur = isKR(sym) ? '₩' : '$', big = x => x == null ? '–' : (Math.abs(x) >= 1e12 ? (x / 1e12).toFixed(2) + '조' : Math.abs(x) >= 1e8 ? (x / 1e8).toFixed(0) + '억' : x.toFixed(0));
   const bigU = x => x == null ? '–' : Math.abs(x) >= 1e12 ? cur + (x / 1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? cur + (x / 1e9).toFixed(1) + 'B' : cur + (x / 1e6).toFixed(0) + 'M';
@@ -199,22 +204,25 @@ function signalCard(sym) {
 const LEV_GUESS = { SOXL: 3, TQQQ: 3, UPRO: 3, TECL: 3, FNGU: 3, UDOW: 3, TNA: 3, QLD: 2, SSO: 2, USD: 2, ROM: 2, UWM: 2 };
 const POPULAR = [['AAPL', '애플'], ['AVGO', '브로드컴'], ['AMD', 'AMD'], ['NFLX', '넷플릭스'], ['PLTR', '팔란티어'], ['COIN', '코인베이스'], ['MSTR', '스트래티지'], ['SMH', '반도체 ETF'], ['VOO', 'S&P500 ETF'], ['SCHD', '배당 ETF'], ['TSM', 'TSMC'], ['035420.KS', 'NAVER'], ['005380.KS', '현대차']];
 let SR = [];
+// 한글 별칭: 검색 서비스가 모르는 흔한 줄임말과, 서버에 못 닿을 때의 최소 목록
+const KO_ALIAS = [['속슬', 'SOXL', 'etf'], ['티큐', 'TQQQ', 'etf'], ['큐엘디', 'QLD', 'etf'], ['삼성전자', '005930.KS', 'stock'], ['삼전', '005930.KS', 'stock'], ['SK하이닉스', '000660.KS', 'stock'], ['하이닉스', '000660.KS', 'stock'], ['네이버', '035420.KS', 'stock'], ['현대차', '005380.KS', 'stock'], ['카카오', '035720.KS', 'stock'], ['코덱스200', '069500.KS', 'etf'], ['엔비디아', 'NVDA', 'stock'], ['테슬라', 'TSLA', 'stock'], ['애플', 'AAPL', 'stock'], ['아마존', 'AMZN', 'stock'], ['마이크로소프트', 'MSFT', 'stock'], ['구글', 'GOOGL', 'stock'], ['메타', 'META', 'stock'], ['브로드컴', 'AVGO', 'stock'], ['팔란티어', 'PLTR', 'stock']];
+const aliasHits = q => { const k = q.replace(/\s+/g, '').toUpperCase(); return /[가-힣]/.test(q) && k.length >= 2 ? KO_ALIAS.filter(a => a[0].toUpperCase().startsWith(k)).map(a => ({ sym: a[1], name: a[0], type: a[2], ex: '' })) : []; };
 function openAddModal() {
   openModal(`<h2>종목 추가 <button class="btn sm" data-close>닫기</button></h2><label class="f">이름이나 티커 검색<input id="qSym" autocomplete="off" placeholder="예: 엔비디아, NVDA, 삼성전자, SOXL"></label><div id="qRes" class="small muted">검색어를 입력하세요 (미국·한국 주식/ETF). 한국 종목은 <b>005930.KS</b>(코스피) · <b>.KQ</b>(코스닥) 형식입니다.</div><h3>자주 찾는 종목</h3><div class="chips" style="flex-wrap:wrap">${POPULAR.map(p => `<button class="chip" data-padd="${p[0]}|${p[1]}">${esc(p[1])}</button>`).join('')}</div>`);
 }
 let qT; function qSearch(q) {
   clearTimeout(qT); const el = $('#qRes'); if (!el) return; q = q.trim(); if (!q) { el.innerHTML = '검색어를 입력하세요.'; return; }
   qT = setTimeout(async () => {
-    const b = proxyBase(); const direct = /^[A-Za-z0-9.^=-]{1,12}$/.test(q) ? `<button class="btn sm" data-padd="${esc(q.toUpperCase())}|">‘${esc(q.toUpperCase())}’ 티커로 바로 추가</button>` : '';
-    if (!b) { el.innerHTML = '검색 서버 주소가 없어 티커 직접 입력만 가능합니다.<div style="margin-top:6px">' + direct + '</div>'; return; }
+    const b = proxyBase(), local = aliasHits(q), list = items => { const seen = new Set(); SR = items.filter(x => !seen.has(x.sym) && seen.add(x.sym)).slice(0, 8); return SR.map((x, i) => `<button class="act" style="grid-template-columns:1fr auto;padding:9px 12px;margin-bottom:6px" data-psr="${i}"><div><b>${esc(/\.K[SQ]$/.test(x.sym) ? x.name : x.sym)}</b> <span class="muted small">${esc(/\.K[SQ]$/.test(x.sym) ? x.sym : x.ex)}</span><div class="small muted">${esc(/\.K[SQ]$/.test(x.sym) ? x.ex : x.name)}</div></div>${pill(x.type === 'etf' ? 'ETF' : '주식')}</button>`).join(''); }; const direct = /^[A-Za-z0-9.^=-]{1,12}$/.test(q) ? `<button class="btn sm" data-padd="${esc(q.toUpperCase())}|">‘${esc(q.toUpperCase())}’ 티커로 바로 추가</button>` : '';
+    if (!b) { el.innerHTML = (list(local) || '검색 서버 주소가 없어 티커 직접 입력만 가능합니다.') + '<div style="margin-top:6px">' + direct + '</div>'; return; }
     el.innerHTML = '검색 중…';
-    try { const j = await jget(b + '/api/search?q=' + encodeURIComponent(q), 8000); SR = j.items || []; el.innerHTML = (SR.length ? SR.map((x, i) => `<button class="act" style="grid-template-columns:1fr auto;padding:9px 12px;margin-bottom:6px" data-psr="${i}"><div><b>${esc(x.sym)}</b> <span class="muted small">${esc(x.ex)}</span><div class="small muted">${esc(x.name)}</div></div>${pill(x.type === 'etf' ? 'ETF' : '주식')}</button>`).join('') : '<div class="muted">검색 결과가 없습니다.</div>') + (direct ? '<div style="margin-top:6px">' + direct + '</div>' : ''); }
-    catch (e) { el.innerHTML = '검색에 실패했습니다. 티커를 직접 추가할 수 있습니다.<div style="margin-top:6px">' + direct + '</div>'; }
+    try { const j = await jget(b + '/api/search?q=' + encodeURIComponent(q), 8000); if ($('#qSym') && $('#qSym').value.trim() !== q) return; el.innerHTML = (list((j.items || []).length ? j.items : local) || '<div class="muted">검색 결과가 없습니다.</div>') + (direct ? '<div style="margin-top:6px">' + direct + '</div>' : ''); }
+    catch (e) { el.innerHTML = (list(local) || '검색에 실패했습니다. 티커를 직접 추가할 수 있습니다.') + '<div style="margin-top:6px">' + direct + '</div>'; }
   }, 350);
 }
 async function addWatch(sym, type, name) {
   sym = String(sym || '').trim().toUpperCase(); if (!/^[A-Z0-9.^=-]{1,12}$/.test(sym)) return;
-  if (!S.watch.find(x => x.sym === sym)) { const lev = LEV_GUESS[sym] || 1, w = { sym, lev, type: type || (lev > 1 ? 'etf' : 'stock'), beta: 1 }; if (isKR(sym) || /[가-힣]/.test(name || '')) w.name = name || sym; S.watch.push(w); }
+  if (!S.watch.find(x => x.sym === sym)) { const lev = LEV_GUESS[sym] || (/\.K[SQ]$/.test(sym) && /레버리지|인버스2X/.test(name || '') ? 2 : 1), w = { sym, lev, type: type || (lev > 1 ? 'etf' : 'stock'), beta: 1 }; if (isKR(sym) || /[가-힣]/.test(name || '')) w.name = name || sym; S.watch.push(w); }
   curSym = sym; save(); closeModal(); view = 'stock'; render(); setStatus(sym + ' 이력 수집 중…'); await syncLive([sym]); setStatus(''); recompute(); render(); maybeBacktest(true); ensureFundRaw(sym);
 }
 
