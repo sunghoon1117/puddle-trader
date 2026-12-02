@@ -370,7 +370,7 @@ function moveWatch(sym, to) {
   const same = document.querySelector(`[data-mv="${CSS.escape(sym + '|' + to)}"]:not(:disabled)`) || document.querySelector(`[data-mv^="${CSS.escape(sym + '|')}"]:not(:disabled)`); if (same) same.focus({ preventScroll: true });   // 같은 버튼을 이어서 누를 수 있게
 }
 // 종목 화면의 참고 카드는 접어 두고 눌러서 편다(제목 줄에 요약). 편 상태는 다시 그려도 유지
-const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·의원'];
+const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·기관'];
 const OPENED = new Set();
 const foldKey = d => view + '|' + (d.querySelector(':scope > summary') || {}).textContent?.replace(/[\d$₩.,%+-]+/g, '').slice(0, 24);
 function foldCards(el) {
@@ -409,7 +409,7 @@ function vStock() {
   <details class="card">
   <summary class="b sumh">종목 설정</summary><div class="form"><label class="f">레버리지 배율<select id="sLev">${[1, 2, 3].map(x => `<option ${x === w.lev ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">시장 베타<input id="sBeta" inputmode="decimal" value="${w.beta ?? 1}"></label><label class="f">유형<select id="sType"><option value="etf" ${w.type === 'etf' ? 'selected' : ''}>ETF</option><option value="stock" ${w.type === 'stock' ? 'selected' : ''}>개별주</option></select></label></div><div class="row" style="margin-top:10px"><button class="btn sm" id="sSave">저장</button><span class="sp"></span><button class="btn sm danger" id="delSym">삭제</button></div></details>`;
   el.innerHTML = h;
-  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '내 가격대 기록', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '가격 알림', '내부자·의원', '종목 설정']);
+  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '내 가격대 기록', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '가격 알림', '내부자·기관', '종목 설정']);
   foldCards(el);
   drawChart(w.sym, bars, ta, ev.map(e => ({ d: Fx.d[e.i + 1], k: e.k })));
 }
@@ -694,7 +694,7 @@ function tradeLog() {
   return `<div class="card"><h2>거래 내역 <span class="muted small">${J.length}건</span></h2>${J.length ? `<dl class="kv" style="margin-bottom:6px"><dt>실현 손익 합계(USD 환산)</dt><dd class="${cls(real)}">${real >= 0 ? '+' : '-'}${mU(Math.abs(real))}</dd></dl><div class="trls">${J.slice(0, 40).map(item).join('')}</div>${J.length > 40 ? `<p class="small muted" style="margin:6px 0 0">최근 40건만 표시합니다.</p>` : ''}<p class="small muted" style="margin:8px 0 0">✕ 는 기록만 지우며 보유 수량·평단은 되돌리지 않습니다(보유는 ‘수정’에서 정정).</p>` : '<div class="empty" style="padding:12px">아직 거래 기록이 없습니다. 보유 종목의 ‘매수·매도 기록’ 버튼으로 남기세요.</div>'}</div>`;
 }
 
-/* ───────── 내부자·기관·의원 거래 — 공식 공시만 사용(종목 화면) ───────── */
+/* ───────── 내부자·기관 거래 — SEC 공식 공시만 사용(종목 화면) ───────── */
 let TR = { trades: [], f13: {}, co: {}, status: null };
 const CODE_KO = { P: '공개시장 매수', S: '공개시장 매도', A: '주식 보상(Grant)', M: '옵션 행사', F: '세금용 원천징수', G: '증여', C: '전환', D: '발행사에 처분', X: '옵션 행사', J: '기타', W: '상속/유증', I: '재량 거래', K: '지분스왑', L: '소액 거래', V: '자발적 보고' };
 const F13_KO = { NEW: '신규 편입', ADD: '비중 확대', REDUCE: '비중 축소', SOLD: '전량 매도' };
@@ -707,7 +707,8 @@ async function syncTracker() {
   } catch (e) { /* 마지막 저장본 유지 */ }
 }
 const money = v => v == null || !isFinite(v) ? '-' : Math.abs(v) >= 1e9 ? '$' + (v / 1e9).toFixed(2) + 'B' : Math.abs(v) >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : Math.abs(v) >= 1e3 ? '$' + (v / 1e3).toFixed(1) + 'K' : '$' + Math.round(v);
-const tAct = t => t.source === 'form4' ? (CODE_KO[t.code] || t.code) : t.source === '13f' ? (F13_KO[t.code] || t.code) : t.source === 'ptr' ? 'PTR 제출' : (t.code || '의원 거래');
+const isSec = t => t.source === 'form4' || t.source === '13f';   // 기기에 남은 옛 자료의 다른 출처는 쓰지 않는다
+const tAct = t => t.source === 'form4' ? (CODE_KO[t.code] || t.code) : (F13_KO[t.code] || t.code);
 const tSign = t => t.side === 'BUY' ? 1 : t.side === 'SELL' ? -1 : 0;
 function roleW(r) { r = (r || '').toLowerCase(); return /ceo|chief executive|chair|president|founder|창업|회장/.test(r) ? 1.3 : /cfo|chief financial|coo|cto/.test(r) ? 1.15 : r.includes('10%') ? 1.1 : 1; }
 function mktSnap(sym) {
@@ -719,7 +720,7 @@ function priceOn(m, date) { let b = null; for (let i = 0; i < m.d.length; i++) {
 function analyzeTrade(t, withMkt) {
   const f = [], notes = [], sign = tSign(t), value = t.value || 0, src = t.source; let score = 0;
   const mkt = withMkt && t.ticker ? mktSnap(t.ticker) : null, td = Date.parse(t.trade_date || '1970-01-01');
-  const sibs = t.ticker ? TR.trades.filter(x => x.ticker === t.ticker && x.id !== t.id && (x.side === 'BUY' || x.side === 'SELL') && Math.abs(Date.parse(x.trade_date || '1970-01-01') - td) <= 45 * 864e5).slice(0, 30) : [];
+  const sibs = t.ticker ? TR.trades.filter(x => isSec(x) && x.ticker === t.ticker && x.id !== t.id && (x.side === 'BUY' || x.side === 'SELL') && Math.abs(Date.parse(x.trade_date || '1970-01-01') - td) <= 45 * 864e5).slice(0, 30) : [];
   if (src === 'form4') {
     if (t.code === 'P') { score += 50; f.push(['공개시장 매수', 50, '내부자가 자기 돈으로 시장에서 직접 매수(참고용 · 효과는 검증하지 못함)']); }
     else if (t.code === 'S') { score -= 25; f.push(['공개시장 매도', -25, '매도는 세금·분산·생활자금 등 비투자적 이유가 많아 신호가 매수보다 약함']); }
@@ -731,12 +732,11 @@ function analyzeTrade(t, withMkt) {
       if (t.planned) { const d3 = -Math.round(score * .6); score += d3; f.push(['10b5-1 사전 매매계획', d3, '미리 정해진 일정의 기계적 거래라 시점 정보 가치가 낮음']); }
     }
     if (t.direct === 'I') notes.push('간접 보유(신탁·법인 등) 명의의 거래입니다.');
-  } else if (src === '13f') {
+  } else {
     const ex = Object.fromEntries((t.extra || '').split(';').map(p => p.split('='))), w = +ex.weight || 0, base = { NEW: 35, ADD: 20, REDUCE: -15, SOLD: -30 }[t.code] || 0; score += base; f.push([F13_KO[t.code] || t.code, base, '직전 분기 대비 보유 수량 변화 기준']);
     if (w >= .05 && sign > 0) { score += 15; f.push([`포트폴리오 비중 ${(w * 100).toFixed(1)}%`, 15, '상위 비중 종목 — 확신 매수로 해석 가능']); } else if (w >= .01 && sign > 0) { score += 5; f.push([`포트폴리오 비중 ${(w * 100).toFixed(1)}%`, 5, '의미 있는 규모의 포지션']); }
     notes.push('13F는 분기말 스냅샷이며 최대 45일 지연 공시됩니다. 공시 시점에 이미 포지션이 바뀌었을 수 있고 공매도·해외 주식은 포함되지 않습니다. 티커는 CUSIP→OpenFIGI 매핑입니다.');
-  } else if (src === 'ptr') { f.push(['PTR 제출 공시', 0, '하원 사무처 공식 색인에 등록된 제출 사실입니다. 종목·금액·매수/매도 여부는 원문 PDF에서 확인해야 하며 앱은 추측하지 않습니다.']); notes.push('STOCK Act상 거래 후 최대 45일 내 제출됩니다.'); }
-  else { score += 15 * sign; f.push(['의원 거래', 15 * sign, '금액은 범위로만 공시되어 중간값 추정치이며 공시 지연(최대 45일)이 큽니다.']); if (value >= 1e5) { score += 5 * sign; f.push(['규모 ' + money(value) + ' (추정)', 5 * sign, '고액 구간']); } notes.push('의원 거래는 배우자·자녀 명의가 포함될 수 있습니다.'); }
+  }
   let post = null;
   if (mkt) {
     const px = t.trade_date ? priceOn(mkt, t.trade_date) : null; if (px) post = mkt.price / px - 1;
@@ -755,13 +755,13 @@ function analyzeTrade(t, withMkt) {
   return { score, verdict, factors: f, notes, post, mkt, sibs };
 }
 const scPill = s => pill((s > 0 ? '+' : '') + s, s >= 20 ? 'good' : s <= -20 ? 'bad' : 'mut');
-const whalesFor = sym => TR.trades.filter(t => t.ticker === sym && t.source !== 'ptr').slice(0, 40);
+const whalesFor = sym => TR.trades.filter(t => isSec(t) && t.ticker === sym).slice(0, 40);
 function tradeCard(t) {
-  const a = analyzeTrade(t, false), isPtr = t.source === 'ptr';
-  return `<button class="act ${t.side === 'BUY' ? 'buy' : t.side === 'SELL' ? 'trim' : 'hold'}" style="grid-template-columns:1fr" data-trade="${esc(t.id)}"><div><div class="row"><span class="t">${esc(t.person)}</span>${t.ticker ? pill(t.ticker) : ''}<span class="sp"></span>${isPtr ? pill('PTR', 'mut') : scPill(a.score)}</div><div class="s">${esc(tAct(t))}${t.value ? ' · ' + money(t.value) : ''}${t.price ? ' · $' + (+t.price).toFixed(2) : ''}</div><div class="s">${esc(t.role || '')} · 공시 ${esc((t.filed_at || '').slice(0, 10))}${t.trade_date ? ' (거래 ' + esc(t.trade_date) + ')' : ''}</div></div></button>`;
+  const a = analyzeTrade(t, false);
+  return `<button class="act ${t.side === 'BUY' ? 'buy' : t.side === 'SELL' ? 'trim' : 'hold'}" style="grid-template-columns:1fr" data-trade="${esc(t.id)}"><div><div class="row"><span class="t">${esc(t.person)}</span>${t.ticker ? pill(t.ticker) : ''}<span class="sp"></span>${scPill(a.score)}</div><div class="s">${esc(tAct(t))}${t.value ? ' · ' + money(t.value) : ''}${t.price ? ' · $' + (+t.price).toFixed(2) : ''}</div><div class="s">${esc(t.role || '')} · 공시 ${esc((t.filed_at || '').slice(0, 10))}${t.trade_date ? ' (거래 ' + esc(t.trade_date) + ')' : ''}</div></div></button>`;
 }
 function tradeSheet(id) {
-  const t = TR.trades.find(x => x.id === id); if (!t) return; const sym = t.ticker;
+  const t = TR.trades.find(x => x.id === id && isSec(x)); if (!t) return; const sym = t.ticker;
   const render2 = a => openModal(`<h2>${esc(t.person)} · ${esc(tAct(t))}</h2><div class="small muted">${esc(t.role || '')} · ${esc(t.issuer || '')} ${sym ? pill(sym) : ''}</div>
     <div class="rec ${a.score >= 20 ? 'buy' : a.score <= -20 ? 'trim' : 'hold'}"><div class="t">${esc(a.verdict)} (${a.score > 0 ? '+' : ''}${a.score})</div><div class="small">공시 ${esc((t.filed_at || '').slice(0, 10))} · 거래 ${esc(t.trade_date || '-')}${t.shares ? ' · ' + Math.round(t.shares).toLocaleString() + '주' : ''}${t.value ? ' · ' + money(t.value) : ''}</div></div>
     ${a.factors.map(x => `<div class="sig" style="grid-template-columns:1fr auto"><div><div>${esc(x[0])}</div><div class="small muted">${esc(x[2])}</div></div>${pill((x[1] > 0 ? '+' : '') + x[1], x[1] > 0 ? 'good' : x[1] < 0 ? 'bad' : 'mut')}</div>`).join('')}
@@ -772,13 +772,13 @@ function tradeSheet(id) {
   render2(analyzeTrade(t, true));
   if (sym && !mktSnap(sym)) fetchLive(sym, '1y').then(o => { PX[sym] = PX[sym] || o; if (!$('#modal').hidden) render2(analyzeTrade(t, true)); }).catch(() => { });
 }
-// 종목 화면의 내부자·의원·13F 거래(공시 원문 기반, 점수 미반영)
+// 종목 화면의 내부자·13F 거래(공시 원문 기반, 점수 미반영)
 function insiderCard(sym) {
   const rows = whalesFor(sym), co = TR.co[sym], st = TR.status; if (!rows.length && !co) return '';
   const cut = Date.now() - 90 * 864e5, rec = rows.filter(t => Date.parse(t.filed_at) >= cut), nb = rec.filter(t => t.side === 'BUY').length, ns = rec.filter(t => t.side === 'SELL').length;
   const net = rec.reduce((a, t) => a + (t.side === 'BUY' ? 1 : t.side === 'SELL' ? -1 : 0) * (t.value || 0), 0);
   const sec = st && st.sec_ok_at ? `SEC 마지막 정상 수집 ${new Date(st.sec_ok_at * 1000).toLocaleDateString('ko-KR')}` : '';
-  return `<div class="card"><h2>내부자·의원 거래 <span class="muted small">${rec.length ? `90일 매수 ${nb} · 매도 ${ns} · 순액 ${net >= 0 ? '+' : '-'}${money(Math.abs(net))}` : '최근 90일 거래 없음'}</span></h2>${rows.slice(0, 3).map(tradeCard).join('')}${rows.length > 3 ? `<details><summary class="small b" style="cursor:pointer">이전 거래 ${Math.min(rows.length, 20) - 3}건 더 보기</summary><div style="margin-top:8px">${rows.slice(3, 20).map(tradeCard).join('')}</div></details>` : ''}${co && co.filings ? `<details><summary class="small b" style="cursor:pointer">회사의 최근 공시</summary>${co.filings.slice(0, 5).map(f => `<div class="row small" style="padding:3px 0"><span class="muted">${esc(f.date)}</span><a href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener" style="color:var(--info)">${esc(f.label)}</a></div>`).join('')}</details>` : ''}<p class="small muted" style="margin:8px 0 0">공시 지연: 내부자 약 2영업일, 13F 분기말+45일, 의원 최대 45일(금액은 구간의 중간값). ${sec} · 점수에 반영하지 않습니다.</p></div>`;
+  return `<div class="card"><h2>내부자·기관 거래 <span class="muted small">${rec.length ? `90일 매수 ${nb} · 매도 ${ns} · 순액 ${net >= 0 ? '+' : '-'}${money(Math.abs(net))}` : '최근 90일 거래 없음'}</span></h2>${rows.slice(0, 3).map(tradeCard).join('')}${rows.length > 3 ? `<details><summary class="small b" style="cursor:pointer">이전 거래 ${Math.min(rows.length, 20) - 3}건 더 보기</summary><div style="margin-top:8px">${rows.slice(3, 20).map(tradeCard).join('')}</div></details>` : ''}${co && co.filings ? `<details><summary class="small b" style="cursor:pointer">회사의 최근 공시</summary>${co.filings.slice(0, 5).map(f => `<div class="row small" style="padding:3px 0"><span class="muted">${esc(f.date)}</span><a href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener" style="color:var(--info)">${esc(f.label)}</a></div>`).join('')}</details>` : ''}<p class="small muted" style="margin:8px 0 0">공시 지연: 내부자 약 2영업일, 13F 분기말+45일. ${sec} · 점수에 반영하지 않습니다.</p></div>`;
 }
 
 /* ───────── 시장 탭 ───────── */

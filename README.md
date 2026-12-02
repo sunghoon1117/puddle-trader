@@ -5,7 +5,7 @@
 
 ## 운영 (무료)
 - GitHub Pages + GitHub Actions(자동 수집·배포) + Cloudflare Worker(실시간 시세). 개인 보유·기록은 휴대폰에만 저장.
-- GitHub Secrets: `SEC_USER_AGENT`, (선택) `FMP_API_KEY`
+- GitHub Secrets: `SEC_USER_AGENT`
 - PC 예약 수집(선택): `tools/sec_setup.bat` 로 연락처 등록 → `tools/install_sec_task.bat`
 
 ## PC에서

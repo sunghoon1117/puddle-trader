@@ -1,10 +1,10 @@
 name: 자동 갱신 + 배포
 # PC·Claude 없이 동작: GitHub 가 시세(5분마다·미국 장중)와 거물 거래(30분마다)를 수집해 GitHub Pages 에 배포합니다.
-# 비밀 값(SEC 연락처, FMP 키)은 저장소 Settings → Secrets 에만 두며 사이트/코드에는 포함되지 않습니다.
+# 비밀 값(SEC 연락처)은 저장소 Settings → Secrets 에만 두며 사이트/코드에는 포함되지 않습니다.
 on:
   schedule:
     - cron: '*/5 13-21 * * 1-5'     # 시세만(최단 주기 5분, GitHub 지연 가능)
-    - cron: '7,37 12-23 * * 1-5'    # 시세 + 거물 거래(SEC·13F·의원)
+    - cron: '7,37 12-23 * * 1-5'    # 시세 + 내부자·기관 거래(SEC·13F)
     - cron: '0 6 * * *'             # 하루 한 번 전체 재수집
     - cron: '30 22 * * 1-5'         # 미국 장 마감 뒤 포지션·옵션 수집(장 시작 전의 빈 호가를 받지 않게)
     - cron: '40 7 * * 1-5'          # 한국 장 마감 뒤(16:40 KST) 투자자별 순매매만
@@ -49,7 +49,6 @@ jobs:
         continue-on-error: true
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
-          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: python tools/tracker_collect.py
       - name: 경제 일정 수집 (연준·노동통계국 공식 일정)

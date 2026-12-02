@@ -1,6 +1,6 @@
 # 디벨롭 (puddle-trader) — Claude Code 작업 지침
 
-추세·가치 매매 관점을 숫자 규칙으로 만든 **모바일 우선 PWA**. **화면·문서에 특정 유튜브 채널명·영상은 넣지 않는다**(2026-11-26 사용자 요청). **앱 화면에는 ‘영상’·‘유튜브’ 같은 단어도 쓰지 않는다**(2026-12-02; 직접 적는 가격 기록은 ‘내 가격대 기록’). 탭은 오늘·종목·시장·내 계좌 + ⚙설정(검증 요약 포함). 거물 탭은 삭제(2026-12-03)하고 내부자·13F·의원 거래는 종목 화면 카드로만 보여 준다. 화면 원칙: 같은 정보는 한 곳에만, 참고 카드는 접어 둔다(`foldCards`·`FOLD`). 검증 탭·시장 국면·AI 해설(워커의 AI 주소 포함)·영상 분석은 삭제됨. 정적 사이트(GitHub Pages) + 자동 수집(GitHub Actions) + 실시간 시세 프록시(Cloudflare Worker). 서버·DB 없음. 사용자 개인 데이터(보유·현금·기록)는 **기기 안에만** 저장된다.
+추세·가치 매매 관점을 숫자 규칙으로 만든 **모바일 우선 PWA**. **화면·문서에 특정 유튜브 채널명·영상은 넣지 않는다**(2026-11-26 사용자 요청). **앱 화면에는 ‘영상’·‘유튜브’ 같은 단어도 쓰지 않는다**(2026-12-02; 직접 적는 가격 기록은 ‘내 가격대 기록’). 탭은 오늘·종목·시장·내 계좌 + ⚙설정(검증 요약 포함). 거물 탭은 삭제(2026-12-03)하고 내부자·13F 거래는 종목 화면 카드로만 보여 준다. 의원 거래는 삭제(2026-12-03, 중요도가 낮다는 사용자 판단) — 다시 넣지 않는다. 화면 원칙: 같은 정보는 한 곳에만, 참고 카드는 접어 둔다(`foldCards`·`FOLD`). 검증 탭·시장 국면·AI 해설(워커의 AI 주소 포함)·영상 분석은 삭제됨. 정적 사이트(GitHub Pages) + 자동 수집(GitHub Actions) + 실시간 시세 프록시(Cloudflare Worker). 서버·DB 없음. 사용자 개인 데이터(보유·현금·기록)는 **기기 안에만** 저장된다.
 상세 인수인계 문서는 저장소 밖 `puddle-trader-handoff/` 에 있을 수 있다(없으면 이 파일과 README.md 를 기준으로 한다).
 
 ## 파일 지도
@@ -22,7 +22,7 @@
 | `worker/proxy.js`, `worker/wrangler.toml` | Cloudflare Worker: `/api/batch`(실시간 시세), `/api/chart`, `/api/search`(종목 검색: 한글은 네이버 자동완성, 그 밖은 야후), `/api/fund`(재무 원자료). 비밀 키 없음. 앱 주소·localhost Origin 만 응답 + 접속 IP 당 1분 200회 제한(`ratelimits`) |
 | `tools/update_data.py` | 야후 시세·재무 → `data/px/*.json`, `fund.json`, `manifest.json`. 평균 주식 수가 없는 한국 종목은 가장 최근 결산일 보통주 수를 모든 해에 쓴다 |
 | `tools/sec_check.py`, `sec_local.py`(+`.bat`) | SEC 는 GitHub 서버 IP 를 막지만 사용자 PC 는 열림 → PC 에서 수집해 `data/tracker` 를 커밋·푸시. `tracker_collect.py` 가 사이트+저장소 데이터를 합쳐 서버 실행이 PC 수집분을 지우지 않는다. 연락처는 사용자 PC 환경변수 `SEC_USER_AGENT` 에만 둔다 |
-| `tools/tracker_collect.py` | SEC Form4·13F·FMP 의원 거래 → `data/tracker/*.json`. 13F 를 천 달러로 적는 제출자는 `in_thousands` 로 보정. 하원 PTR 색인은 받지 않는다(종목·금액이 없음). 정정(4/A)·공동 보고로 겹친 내부자 거래는 `dedupe_form4` 가 나중 공시만 남긴다 |
+| `tools/tracker_collect.py` | SEC Form4·13F → `data/tracker/*.json`. 13F 를 천 달러로 적는 제출자는 `in_thousands` 로 보정. 정정(4/A)·공동 보고로 겹친 내부자 거래는 `dedupe_form4` 가 나중 공시만 남긴다 |
 | `tools/macro_collect.py`, `calendar_collect.py` | 재무부·FRED 거시, 연준·BLS 공식 일정. 재무부는 `daily-treasury-rate-archives/par-yield-curve-rates-{연도}.csv`(2026-12 주소 변경, 공식 화면이 쓰는 파일) |
 | `tools/privacy_check.py` | 배포 전 이메일·키·경로 검사(실패 시 배포 중단) |
 | `.github/workflows/update-data.yml` | 5분(시세)·30분(거물/일정/거시/포지션)·일 1회 전체 수집 후 Pages 배포 |

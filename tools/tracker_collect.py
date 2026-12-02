@@ -1,19 +1,17 @@
-"""거물 거래 수집(정적 모드) — SEC Form 4(내부자) · 13F(기관 분기 보유) · 하원 PTR 색인 · (선택) FMP 의원 거래.
+"""내부자·기관 거래 수집(정적 모드) — SEC Form 4(내부자) · 13F(기관 분기 보유). 의원 거래는 받지 않는다.
 결과는 data/tracker/*.json 으로 저장되고, 앱이 정적 파일로 읽는다. 서버/DB 없이 GitHub Actions 에서 돈다.
 
 환경변수(모두 '비밀'로 보관, 저장소·결과물에 포함되지 않음)
   SEC_USER_AGENT  SEC 가 요구하는 연락처 포함 식별자. 예) "MyApp 홍길동 me@example.com"
-  FMP_API_KEY     (선택) 의원 거래. 없으면 하원 공식 PTR 색인만 사용
   SITE_URL        (선택) 이전에 배포된 사이트 주소 — 이전 수집 상태를 이어받아 증분 수집
 SEC 가 403/429 를 주면 즉시 중단하고(우회하지 않음) 이전 데이터를 그대로 유지한다.
 """
-import datetime as dt, hashlib, io, json, os, re, sys, time, urllib.error, urllib.request, urllib.parse, zipfile
+import datetime as dt, json, os, re, sys, time, urllib.error, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "tracker")
 SEC_UA = os.environ.get("SEC_USER_AGENT", "").strip()
-FMP = os.environ.get("FMP_API_KEY", "").strip()
 SITE = os.environ.get("SITE_URL", "").strip().rstrip("/")
 SEC_LOCAL = os.environ.get("SEC_LOCAL", "") == "1"   # 사용자 PC 에서 실행(서버와 IP 가 달라 서버의 SEC 휴지 시각을 무시)
 BACKFILL = 90
@@ -374,51 +372,6 @@ def poll_fund(fd, st, trades, cache, log):
     return new
 
 
-def poll_house(trades, log):
-    y = dt.date.today().year
-    z = zipfile.ZipFile(io.BytesIO(web("https://disclosures-clerk.house.gov/public_disc/financial-pdfs/%dFD.zip" % y, timeout=60)))
-    root = ET.fromstring(z.read("%dFD.xml" % y)); cutoff = dt.date.today() - dt.timedelta(days=90); n = 0
-    for m in root.iter("Member"):
-        if m.findtext("FilingType") != "P":
-            continue
-        try:
-            mo, d, yy = [int(x) for x in m.findtext("FilingDate").split("/")]; fd = dt.date(yy, mo, d)
-        except Exception:
-            continue
-        if fd < cutoff:
-            continue
-        name = ("%s %s" % (m.findtext("First") or "", m.findtext("Last") or "")).strip(); doc = m.findtext("DocID")
-        trades["ptr|" + doc] = {"id": "ptr|" + doc, "source": "ptr", "person_key": "cg-" + name.lower().replace(" ", "-"), "person": name, "role": "하원 %s" % (m.findtext("StateDst") or ""),
-                                "issuer": "정기거래보고서(PTR) 제출 — 종목·금액은 원문 PDF 확인", "trade_date": fd.isoformat(), "filed_at": fd.isoformat(), "code": "PTR", "side": "OTHER", "acc": doc,
-                                "url": "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/%d/%s.pdf" % (yy, doc)}
-        n += 1
-    return n
-
-
-def poll_fmp(trades, log):
-    n = 0
-    for chamber, ep in (("상원", "senate-latest"), ("하원", "house-latest")):
-        rows = None
-        for limit in (100, 50, 25, 10):
-            try:
-                rows = json.loads(web("https://financialmodelingprep.com/stable/%s?page=0&limit=%d&apikey=%s" % (ep, limit, urllib.parse.quote(FMP)))); break
-            except Exception:
-                continue
-        if not isinstance(rows, list):
-            log("FMP %s 조회 실패" % ep); continue
-        for r in rows:
-            sym = (r.get("symbol") or "").upper(); name = ("%s %s" % (r.get("firstName", ""), r.get("lastName", ""))).strip(); typ = (r.get("type") or "").lower()
-            amt = [float(x.replace(",", "")) for x in re.findall(r"\$?([\d,]{4,})", r.get("amount") or "")][:2]
-            raw = "|".join(str(r.get(k)) for k in ("symbol", "transactionDate", "firstName", "lastName", "type", "amount", "owner"))
-            tid = "cg|" + hashlib.md5(raw.encode()).hexdigest()
-            trades[tid] = {"id": tid, "source": "congress", "person_key": "cg-" + name.lower().replace(" ", "-"), "person": name, "role": "%s 의원%s" % (chamber, (" · " + r["district"]) if r.get("district") else ""),
-                           "ticker": sym, "issuer": r.get("assetDescription") or sym, "security": r.get("assetType") or "", "trade_date": r.get("transactionDate"), "filed_at": r.get("disclosureDate") or r.get("transactionDate"),
-                           "code": r.get("type"), "side": "BUY" if "purchase" in typ else "SELL" if "sale" in typ else "OTHER", "value": sum(amt) / len(amt) if amt else None, "direct": r.get("owner"),
-                           "url": r.get("link"), "extra": "범위: " + (r.get("amount") or "")}
-            n += 1
-    return n
-
-
 def company(tk):
     cik = ticker_cik(tk)
     if not cik:
@@ -447,14 +400,9 @@ def main():
     state = prev_from_site("state.json", {})
     st = {"seen": set(state.get("seen", [])), "f13": prev_from_site("f13.json", {}), "f13seen": state.get("f13seen", {})}
     co = prev_from_site("co.json", {}); cache = prev_from_site("cusip.json", {})
-    status = {"updated": int(time.time()), "sec_ok_at": int(state.get("sec_ok_at", 0)), "sec": "skipped", "house": "skip", "fmp": "off", "new": 0, "notes": []}
+    status = {"updated": int(time.time()), "sec_ok_at": int(state.get("sec_ok_at", 0)), "sec": "skipped", "new": 0, "notes": []}
     block_until = 0.0 if SEC_LOCAL else float(state.get("sec_block_until", 0))   # SEC 가 막으면 6시간 동안 요청 자체를 멈춰 제한이 풀리게 함(재시도 폭주 방지)
     sec_cooldown = time.time() < block_until or (bool(SITE) and not SEC_LOCAL and "state.json" in SITE_FAIL)   # 휴지 상태를 모르면 서버는 SEC 를 건드리지 않는다
-    if FMP:
-        try:
-            status["new"] += poll_fmp(trades, log); status["fmp"] = "ok"
-        except Exception as e:
-            status["fmp"] = "error"
     try:
         if sec_cooldown:
             raise SecCooldown()
@@ -462,7 +410,7 @@ def main():
             status["new"] += poll_person(e, st["seen"], trades, log)
         for fd in FUNDS:
             status["new"] += poll_fund(fd, st, trades, cache, log)
-        tks = [t for t, _ in sorted(((t["ticker"], t["filed_at"]) for t in trades.values() if t.get("ticker") and t["source"] in ("form4", "13f", "congress")), key=lambda x: x[1], reverse=True)]
+        tks = [t for t, _ in sorted(((t["ticker"], t["filed_at"]) for t in trades.values() if t.get("ticker") and t["source"] in ("form4", "13f")), key=lambda x: x[1], reverse=True)]
         seq = [k for k in dict.fromkeys(tks)][:30]
         for tk in seq:
             if time.time() - co.get(tk, {}).get("t", 0) > 12 * 3600:
@@ -477,7 +425,7 @@ def main():
         status["sec"] = "blocked"; status["notes"].append("SEC 접근 제한(%s) — 6시간 쉬었다가 재시도, 이전 데이터 유지" % e)
     except Exception as e:
         status["sec"] = "error"; status["notes"].append("SEC 수집 오류: " + str(e)[:80])
-    for i in [i for i, t in trades.items() if t.get("source") == "ptr"]:   # 종목·금액이 없는 PTR 색인은 화면에서 없앴다
+    for i in [i for i, t in trades.items() if t.get("source") not in ("form4", "13f")]:   # 의원 거래는 삭제함: 이전 배포본에서 이어받은 것도 버린다
         del trades[i]
     removed = dedupe_form4(trades)
     if removed:
@@ -491,7 +439,7 @@ def main():
     dump("trades.json", rows); dump("f13.json", st["f13"]); dump("co.json", co); dump("cusip.json", cache)
     status["sec_ok_at"] = int(state.get("sec_ok_at", 0))
     dump("state.json", {"seen": sorted(st["seen"])[-4000:], "f13seen": st["f13seen"], "sec_block_until": block_until if time.time() < block_until else 0, "sec_ok_at": status["sec_ok_at"]}); dump("status.json", status)
-    log("거물 거래: %d건 저장, 신규 %d, SEC=%s, 하원=%s, FMP=%s %s" % (len(rows), status["new"], status["sec"], status["house"], status["fmp"], status["notes"]))
+    log("거물 거래: %d건 저장, 신규 %d, SEC=%s %s" % (len(rows), status["new"], status["sec"], status["notes"]))
 
 
 if __name__ == "__main__":
