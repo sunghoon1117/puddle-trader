@@ -7,7 +7,7 @@
 | 경로 | 역할 |
 |---|---|
 | `engine.js` | **공용 엔진**: 지표·신호·3관점 점수·차수·이벤트연구·시뮬레이션·자동 보정. 브라우저와 Web Worker 양쪽에서 실행. 라이브 추천과 백테스트가 같은 코드를 쓴다 |
-| `detail.js` | 카드 재배치 도우미(`reorderCards`), 지표 클릭 상세 시트(`data-dt` 키: px/mac/wk/dd/per/va/val/sv/kr/cot/fear/cnn 등), 종목 탭의 신호 근거·고점 대비 하락·투자지표 카드, 종목 검색 추가. `app.js` 보다 먼저 로드 |
+| `detail.js` | 카드 재배치 도우미(`reorderCards`), 지표 클릭 상세 시트(`data-dt` 키: px/mac/dd/per/va/val/sv/kr/cft/fear/cnn 등), 종목 탭의 신호 근거·고점 대비 하락·투자지표 카드, 종목 검색 추가. `app.js` 보다 먼저 로드 |
 | `weekend.js` | 공용 도우미만(최대·최소, 미국 휴장일 표, 작은 추세선). 장외·주말 시장 카드는 삭제됨 |
 | `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 감마 추정은 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정, 종목별 벽을 `wallLog` 에 누적), CTA·헤지펀드 선물 순포지션(CFTC 주간, `pos/cot.json` 의 `net`), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 레버리지 ETF 거래대금·FINRA 신용융자도 수집(`data/pos/leverage.json`). 서버는 미국 장 마감 뒤(22:30 UTC) 하루 1회, 호가가 빈 시간의 값은 버리고 이전 값 유지(`usable_flow`), 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
 | `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭, 이중 바닥·천장, 헤드앤숄더, 주봉 장기선), 이동평균·볼린저·RSI·MACD·CCI·MFI·TSI·크로스, 화면의 확대·이동·직접 선 긋기(`S.draws`)는 `app.js`. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
