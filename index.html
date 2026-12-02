@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a class="skip" href="#main">본문 바로가기</a>
 <div class="app">
   <aside class="side" aria-label="메뉴"><div class="brand">디벨롭</div><div id="sideNav"></div></aside>
   <div>
@@ -25,7 +26,7 @@
       <div class="r1"><h1 id="pageTitle">오늘</h1><button class="fresh" id="fresh" aria-label="데이터 상태 보기"><i></i><span>확인 중</span></button><button class="iconbtn" id="btnRefresh" aria-label="지금 새로고침"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg></button><button class="iconbtn" id="btnSet" aria-label="설정·도움말"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button></div>
     </header>
     <div class="ptr" id="ptr">↓ 당겨서 새로고침</div>
-    <main>
+    <main id="main" tabindex="-1">
       <p class="status" id="status" role="status" aria-live="polite"></p>
       <section id="v-today" class="view"></section>
       <section id="v-stock" class="view"></section>

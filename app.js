@@ -360,9 +360,21 @@ function removeWatch(sym) {
   if (!confirm(dispName(w) + ' 을(를) 관심종목에서 삭제할까요?' + (held ? ' (내 계좌의 보유 기록은 남아 있고 시세는 계속 받습니다.)' : ''))) return;
   S.watch = S.watch.filter(x => x.sym !== sym); delete LIVE[sym]; delete FEAT[sym]; if (curSym === sym) curSym = null; if (!S.watch.length) watchEdit = false; save(); recompute(); render();
 }
+// 관심종목 편집: 순서 바꾸기(맨 위·위·아래·맨 아래)와 삭제. 순서는 S.watch 의 순서 그대로 저장·백업된다
+function watchEditor() {
+  const n = S.watch.length, mv = (w, to, label, text, off) => `<button class="btn sm" data-mv="${esc(w.sym)}|${to}" aria-label="${esc(dispName(w))} ${label}"${off ? ' disabled' : ''}>${text}</button>`;
+  return `<div class="card full"><h2>관심종목 순서·삭제 <button class="btn sm pri" id="editWatch">완료</button></h2><p class="small muted" style="margin:0 0 6px">여기 순서가 종목 버튼과 목록의 순서가 됩니다. 삭제해도 내 계좌의 보유 기록은 남습니다.</p><ol class="wl">${S.watch.map((w, i) => `<li><span class="wl-n"><b>${esc(dispName(w))}</b>${w.name ? ` <span class="small muted">${esc(w.sym)}</span>` : ''}</span><span class="wl-b">${mv(w, 'top', '맨 위로', '⤒', !i)}${mv(w, 'up', '위로', '▲', !i)}${mv(w, 'down', '아래로', '▼', i === n - 1)}${mv(w, 'end', '맨 아래로', '⤓', i === n - 1)}<button class="btn sm danger" data-delsym="${esc(w.sym)}" aria-label="${esc(dispName(w))} 삭제">✕</button></span></li>`).join('')}</ol></div>`;
+}
+function moveWatch(sym, to) {
+  const i = S.watch.findIndex(w => w.sym === sym); if (i < 0) return;
+  const j = clamp(to === 'top' ? 0 : to === 'end' ? S.watch.length - 1 : to === 'up' ? i - 1 : i + 1, 0, S.watch.length - 1); if (i === j) return;
+  S.watch.splice(j, 0, S.watch.splice(i, 1)[0]); save(); render();
+  const same = document.querySelector(`[data-mv="${CSS.escape(sym + '|' + to)}"]:not(:disabled)`) || document.querySelector(`[data-mv^="${CSS.escape(sym + '|')}"]:not(:disabled)`); if (same) same.focus({ preventScroll: true });   // 같은 버튼을 이어서 누를 수 있게
+}
 function vStock() {
   if (!curSym || !S.watch.find(w => w.sym === curSym)) curSym = S.watch[0]?.sym; const w = S.watch.find(x => x.sym === curSym), L = S.settings.lens, el = $('#v-stock');
-  let h = `<div class="chips" style="margin-bottom:10px">${S.watch.map(x => watchEdit ? `<span class="chipx"><button class="chip" data-sym="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button><button class="chip del" data-delsym="${esc(x.sym)}" aria-label="${esc(dispName(x))} 삭제">✕</button></span>` : `<button class="chip" data-sym="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button>`).join('')}<button class="chip" id="addSym">＋ 추가</button><button class="chip" id="editWatch" aria-pressed="${watchEdit}">${watchEdit ? '완료' : '편집·삭제'}</button></div>${watchEdit ? '<p class="small muted" style="margin:-4px 0 10px">✕ 를 누르면 관심종목에서 삭제됩니다. 내 계좌의 보유 기록은 그대로 남습니다.</p>' : ''}`;
+  if (watchEdit && w) { el.innerHTML = watchEditor(); return; }
+  let h = `<div class="chips" style="margin-bottom:10px">${S.watch.map(x => `<button class="chip" data-sym="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button>`).join('')}<button class="chip" id="addSym">＋ 추가</button><button class="chip" id="editWatch">순서·삭제</button></div>`;
   if (!w) { el.innerHTML = h + '<div class="empty">종목을 추가하세요.</div>'; return; }
   const lv = LIVE[w.sym], ent = FEAT[w.sym];
   if (!lv) { el.innerHTML = h + `<div class="card"><h2>${esc(w.sym)} 시세 없음</h2><p class="muted">아직 데이터를 받지 못했습니다(신규 종목은 전체 이력 수집에 몇 초 걸립니다).</p><div class="row"><button class="btn pri" id="fetchOne">이 종목 시세 받기</button><button class="btn danger" id="delSym">삭제</button></div><label class="f" style="margin-top:12px">CSV 붙여넣기(날짜,종가)<textarea id="csvIn"></textarea></label><button class="btn" id="csvGo" style="margin-top:8px">CSV 적용</button></div>`; return; }
@@ -431,7 +443,7 @@ function chartCard(sym, b, A) {
   <canvas id="cv" class="candle" role="img" aria-label="${esc(sym)} 캔들 차트와 추세선"></canvas><div class="small muted" id="cvInfo" aria-live="polite">${drawHint()}</div>
   <div class="small muted chl">아래 칸</div><div class="chips">${SUBS.map(([k, n]) => chip('data-sub', k, SUB === k, n)).join('')}</div>
   <div class="small muted chl">차트에 표시</div><div class="chips">${LAY_NAMES.map(([k, n]) => chip('data-lay', k, LAY[k], (MA_COL[k.slice(2)] && k.startsWith('ma') ? `<i class="dot" style="background:${MA_COL[k.slice(2)]}"></i>` : '') + n)).join('')}</div>
-  <div class="small muted chl">확대·선 긋기</div><div class="chips">${act('data-chz', 'in', '＋ 확대')}${act('data-chz', 'out', '－ 축소')}${act('data-chz', 'now', '최신으로')}${chip('data-draw', 'line', DRAW === 'line', '✎ 추세선')}${chip('data-draw', 'h', DRAW === 'h', '✎ 수평선')}${act('data-draw', 'undo', '되돌리기', !mine)}${act('data-draw', 'clear', `내 선 지우기${mine ? ' (' + mine + ')' : ''}`, !mine)}</div>
+  <div class="small muted chl">확대·선 긋기</div><div class="chips">${act('data-chz', 'prev', '◀ 이전')}${act('data-chz', 'next', '다음 ▶')}${act('data-chz', 'in', '＋ 확대')}${act('data-chz', 'out', '－ 축소')}${act('data-chz', 'now', '최신으로')}${chip('data-draw', 'line', DRAW === 'line', '✎ 추세선')}${chip('data-draw', 'h', DRAW === 'h', '✎ 수평선')}${act('data-draw', 'undo', '되돌리기', !mine)}${act('data-draw', 'clear', `내 선 지우기${mine ? ' (' + mine + ')' : ''}`, !mine)}</div>
   ${b && b.line ? '<p class="small muted" style="margin:6px 0 0">캔들 자료를 받는 중이거나 받지 못해 종가선만 표시합니다. 선 분석은 캔들 자료가 있어야 합니다.</p>' : A ? `<div class="ta-leg small muted"><span><i style="border-color:var(--info)"></i>저항 추세선</span><span><i style="border-color:${UPLINE}"></i>지지 추세선</span><span><i style="border-color:${LTLINE};border-top-width:3px"></i>장기선</span><span><i style="border-color:${SRLINE};border-top-style:dashed"></i>지지·저항</span><span><i style="border-color:${PATLINE}"></i>패턴</span><span><i style="border-color:var(--ink);border-top-width:3px"></i>내 선</span><span>● 골든(위)·데드(아래)</span><span>▲ 과거 매수 신호</span><span>┆ 일정(FOMC·CPI·고용·실적)</span></div>` : ''}</div>`;
 }
 // 과거 확인 결과 한 줄(data/ta_check.json): 같은 규칙의 사건 뒤 오른 비율을 '아무 날'과 비교
@@ -490,7 +502,7 @@ function setView(take, end) {
 }
 function chartButton(kind, v) {
   if (!CHART) return; const end = CHART.b.c.length - 1 - VP.back;
-  if (kind === 'chz') { hover = null; return v === 'now' ? setView(RANGE_N[range], null) : setView(VP.take * (v === 'in' ? .7 : 1 / .7), end); }
+  if (kind === 'chz') { hover = null; if (v === 'prev' || v === 'next') return setView(VP.take, end + (v === 'prev' ? -1 : 1) * Math.round(VP.take / 2)); return v === 'now' ? setView(RANGE_N[range], null) : setView(VP.take * (v === 'in' ? .7 : 1 / .7), end); }
   const sym = CHART.sym, list = (S.draws ||= {})[sym] || [];
   if (v === 'undo') { list.pop(); PEND = null; save(); } else if (v === 'clear') { if (!list.length || !confirm('이 종목에 직접 그은 선을 모두 지울까요?')) return; delete S.draws[sym]; PEND = null; save(); }
   else { DRAW = DRAW === v ? null : v; PEND = null; }
@@ -993,18 +1005,19 @@ function vSet() {
 }
 
 /* ───────── 렌더·이벤트 ───────── */
-function applyTheme() { const t = S.settings.theme; t === 'auto' ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', t); }
+function applyTheme() { const t = S.settings.theme; t === 'auto' ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', t); $$('meta[name=theme-color]').forEach(m => { const dark = t === 'auto' ? /dark/.test(m.media) : t === 'dark'; m.content = dark ? '#0a0f1d' : '#f3f5f9'; }); }
 function render() {
   const nav = navHTML(); $('#botNav').innerHTML = nav; $('#sideNav').innerHTML = nav; renderFresh();
   $$('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + view)); $('#pageTitle').textContent = VIEWS.find(v => v[0] === view)[2];
   ({ today: vToday, stock: vStock, market: vMarket, whales: vWhales, acct: vAcct, set: vSet })[view]();
 }
 // 아이폰·아이패드는 홈 화면 앱에서 내려받기가 불편할 수 있어 공유 창(‘파일에 저장’)을 먼저 쓴다
-// 백업 암호화(선택): 암호 → PBKDF2(SHA-256, 25만 회) → AES-GCM. 암호는 어디에도 저장하지 않으며 잊으면 복구할 수 없다
+// 백업 암호화(선택): 암호 → PBKDF2(SHA-256, 60만 회) → AES-GCM. 암호는 어디에도 저장하지 않으며 잊으면 복구할 수 없다
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); }, unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-async function bkKey(pw, salt) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
-async function bkSeal(txt, pw) { const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt), new TextEncoder().encode(txt))); return JSON.stringify({ enc: 1, kdf: 'PBKDF2-SHA256-250000', salt: b64(salt), iv: b64(iv), data: b64(ct) }); }
-async function bkOpen(j, pw) { if (typeof j.salt !== 'string' || typeof j.iv !== 'string' || typeof j.data !== 'string' || j.data.length > 8e6) throw new Error('형식'); const salt = unb64(j.salt), iv = unb64(j.iv); if (salt.length !== 16 || iv.length !== 12) throw new Error('형식'); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt), unb64(j.data)))); }
+const BK_ITER = 600000;
+async function bkKey(pw, salt, iterations) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+async function bkSeal(txt, pw) { const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt, BK_ITER), new TextEncoder().encode(txt))); return JSON.stringify({ enc: 1, kdf: 'PBKDF2-SHA256', iter: BK_ITER, salt: b64(salt), iv: b64(iv), data: b64(ct) }); }
+async function bkOpen(j, pw) { if (typeof j.salt !== 'string' || typeof j.iv !== 'string' || typeof j.data !== 'string' || j.data.length > 8e6) throw new Error('형식'); const salt = unb64(j.salt), iv = unb64(j.iv); if (salt.length !== 16 || iv.length !== 12) throw new Error('형식'); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await bkKey(pw, salt, j.iter === undefined ? 250000 : Math.min(2e6, Math.max(1e5, Math.floor(+j.iter) || 0))), unb64(j.data)))); }
 async function exportBackup() {
   let name = 'puddle-trader-backup.json', txt = JSON.stringify(S, null, 1); const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   if (window.crypto && crypto.subtle && confirm('백업 파일을 암호로 잠글까요?\n확인 = 암호를 정해 잠금 · 취소 = 잠그지 않고 저장\n(암호를 잊으면 복구할 수 없습니다)')) {
@@ -1017,6 +1030,7 @@ async function exportBackup() {
 const dl = (name, txt, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-go],[data-dt],tr[data-lens],a'); if (!t) { if (e.target.id === 'modal') closeModal(); return; }
+  if (t.classList.contains('skip')) { e.preventDefault(); return $('#main').focus(); }
   if (t.dataset.dt) return openDetail(t.dataset.dt);
   if (t.dataset.drng) { DT.rng = t.dataset.drng; DT.hover = null; if (DT_CUR) { $('#modal .sheet').innerHTML = dtHTML(DT_CUR); dtAfter(); } return; }
   if (t.dataset.padd) { const [s, nm] = t.dataset.padd.split('|'); return addWatch(s, null, nm); } if (t.dataset.psr) { const x = SR[+t.dataset.psr]; return x && addWatch(x.sym, x.type, x.name); }
@@ -1026,10 +1040,11 @@ document.addEventListener('click', async e => {
   if ('close' in t.dataset) return closeModal(); if (t.dataset.edith) return holdForm(t.dataset.edith);
   if (t.id === 'fresh' || t.id === 'btnSet') { go('set'); return; }
   if (t.dataset.delsym) return removeWatch(t.dataset.delsym);
+  if (t.dataset.mv) { const [s, to] = t.dataset.mv.split('|'); return moveWatch(s, to); }
   if (t.dataset.pexp) { const [k, d] = t.dataset.pexp.split('|'); POS_SEL[k] = d; return render(); } if (t.dataset.ptab) { const [k, d] = t.dataset.ptab.split('|'); OPT_TAB[k] = d; return render(); } if (t.dataset.pzoom) { const [k, d] = t.dataset.pzoom.split('|'); OPT_ZOOM[k] = d; return render(); } if (t.dataset.pcot) { COT_SEL = t.dataset.pcot; return render(); } if (t.dataset.pidx) { IDX_SEL = t.dataset.pidx; return render(); }
   if (t.dataset.tla) { const l = (S.tla ||= []), k = t.dataset.tla, i = l.indexOf(k); if (i >= 0) { l.splice(i, 1); } else { l.push(k); delete (S.tlSeen ||= {})[k]; if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } save(); checkTL(); return render(); }
-  if (t.dataset.rfdel) { S.refs = (S.refs || []).filter(r => String(r.id) !== t.dataset.rfdel); save(); return render(); }
-  if (t.dataset.aldel) { S.alerts = (S.alerts || []).filter(a => String(a.id) !== t.dataset.aldel); save(); return render(); }
+  if (t.dataset.rfdel) { if (!confirm('이 기록을 삭제할까요?')) return; S.refs = (S.refs || []).filter(r => String(r.id) !== t.dataset.rfdel); save(); return render(); }
+  if (t.dataset.aldel) { if (!confirm('이 알림을 삭제할까요?')) return; S.alerts = (S.alerts || []).filter(a => String(a.id) !== t.dataset.aldel); save(); return render(); }
   if (t.id === 'alAdd') {
     const px = num($('#alPx').value); if (!(px > 0)) return alert('목표가를 입력하세요.'); (S.alerts ||= []).push({ id: Date.now(), sym: curSym, dir: $('#alDir').value, price: px, on: true }); save();
     if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); return render();

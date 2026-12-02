@@ -20,10 +20,26 @@ const naverItems = list => list.map(x => {
 }).filter(Boolean).slice(0, 8);
 const okOrigin = (o, env) => !!o && (o === (env && env.APP_ORIGIN) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o));
 
+// 운영 기록(Workers Logs): 검색어·종목 목록 같은 요청 내용은 남기지 않는다
+const log = (event, data) => console.log(JSON.stringify({ event, ...data }));
+const SEC_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" };
+
 export default {
   async fetch(req, env) {
+    try {
+      const res = await handle(req, env);
+      if (res.status >= 429) log('response', { path: new URL(req.url).pathname, status: res.status });
+      return res;
+    } catch (e) {
+      log('error', { path: new URL(req.url).pathname, message: String(e && e.message || e).slice(0, 200) });
+      return new Response('{"error":"internal"}', { status: 500, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SEC_HEADERS } });   // 내부 정보는 밖에 보이지 않는다
+    }
+  }
+};
+
+async function handle(req, env) {
     const u = new URL(req.url), origin = req.headers.get('origin') || '', allowed = okOrigin(origin, env);
-    const H = { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', vary: 'origin', ...(allowed ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET' } : {}) };
+    const H = { 'content-type': 'application/json; charset=utf-8', ...SEC_HEADERS, vary: 'origin', ...(allowed ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET' } : {}) };
     const reply = (body, status = 200, maxAge = 0) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { ...H, 'cache-control': maxAge ? 'public, max-age=' + maxAge : 'no-store' } });
     if (!['/api/batch', '/api/chart', '/api/search', '/api/fund'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
     if (!allowed) return reply({ error: 'forbidden' }, 403);   // 앱 주소·로컬 개발만 허용
@@ -98,5 +114,4 @@ export default {
       } catch (e) { /* 다음 호스트 */ }
     }
     return reply({ error: 'upstream' }, 502);
-  }
-};
+}

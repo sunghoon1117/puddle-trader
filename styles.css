@@ -249,7 +249,7 @@ th{font-size:.8rem}
 .gx-t{font-size:10.5px;font-weight:700;paint-order:stroke;stroke:var(--card);stroke-width:3px}.gx-t.now{fill:var(--info)}.gx-t.call{fill:var(--good)}.gx-t.put{fill:var(--bad)}
 .gx-h{fill:transparent;cursor:pointer}.gx-h.on{fill:var(--info);opacity:.14}
 .gx-leg{display:flex;gap:12px;flex-wrap:wrap;margin:4px 0 2px}.gx-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}.gx-leg i.gx-u{background:var(--good)}.gx-leg i.gx-d{background:var(--bad)}
-.gx-info{min-height:1.4em;font-variant-numeric:tabular-nums}.gx-tabs{margin-bottom:6px}.chip[aria-pressed=true] .muted{color:inherit;opacity:.85}
+.gx-info{min-height:1.4em;font-variant-numeric:tabular-nums}.gx-tabs{margin-bottom:6px}.chip[aria-pressed=true] .muted{color:inherit;opacity:1}
 /* 캔들 차트 · 기술적 분석 */
 #cv.candle{height:372px;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair}.chip:disabled{opacity:.45;cursor:default}@media (min-width:900px){#cv.candle{height:420px}}
 .ta-leg{display:flex;gap:4px 12px;flex-wrap:wrap;margin:6px 0 0}.ta-leg i{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-right:4px}
@@ -265,4 +265,10 @@ th{font-size:.8rem}
 details>summary{min-height:44px;align-content:center}
 .fresh{min-height:44px}
 .chl{margin:8px 0 3px}.chip .dot{display:inline-block;width:9px;height:9px;border-radius:99px;margin-right:5px}
+/* 기본 부품(스크롤바·날짜 입력)도 테마를 따르게, 팝업 끝에서 뒤 화면이 밀리지 않게 */
+:root{color-scheme:light}@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark}}:root[data-theme=dark]{color-scheme:dark}
+.modal .sheet{overscroll-behavior:contain}button,summary,.chip,.act{touch-action:manipulation}
+.skip{position:absolute;left:8px;top:-60px;z-index:80;background:var(--acc);color:var(--acc-ink);padding:10px 14px;border-radius:10px;font-weight:700}.skip:focus{top:calc(8px + var(--safe-t))}main:focus{outline:none}
+@media (prefers-reduced-motion:reduce){.iconbtn.spin{animation:none;opacity:.5}.ptr,.progress i{transition:none}}
+.wl{list-style:none;margin:0;padding:0}.wl li{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)}.wl li:last-child{border:0}.wl-n{min-width:0;flex:1 1 90px}.wl-b{display:flex;gap:4px;margin-left:auto}.wl-b .btn{min-width:44px;padding:4px 0}.wl-b .btn:disabled{opacity:.35;cursor:default}
 .ctab{position:relative;height:8px;background:var(--line);border-radius:99px;margin:6px 0 4px;overflow:hidden}.ctab::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--mut)}.ctab i{position:absolute;top:0;bottom:0}.ctab i.l{left:50%;background:var(--good)}.ctab i.s{right:50%;background:var(--bad)}

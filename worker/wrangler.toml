@@ -1,6 +1,6 @@
 name = "puddle-quotes"
 main = "proxy.js"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-11-01"
 workers_dev = true
 
 # 앱(GitHub Pages) 주소에서 온 요청만 시세·검색·재무를 응답(공개 주소라 비밀이 아님)

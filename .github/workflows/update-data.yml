@@ -26,6 +26,7 @@ jobs:
       url: ${{ steps.deployment2.outputs.page_url || steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with: { persist-credentials: false }
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
         with: { python-version: '3.12' }
       - name: 직전 배포본의 수집 자료 이어받기 (수집을 건너뛰는 실행이 새 자료를 옛 저장소 파일로 되돌리지 않게)
