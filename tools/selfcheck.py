@@ -136,7 +136,7 @@ def check_options(uni, px):
         inv = sum(1 for a, b in zip(rows, rows[1:]) if b[2] < a[2] * 0.9)
         if inv > 1:
             bad.append(f"{s} 먼 만기의 예상 폭이 더 작음 {inv}곳")
-        if (TODAY - dt.date.fromisoformat(f["asof"])).days > 6:
+        if (TODAY - dt.date.fromisoformat(f["asof"])).days > 4:
             bad.append(f"{s} 옵션 자료 지연 {f['asof']}")
     st = local("pos/status.json", {})
     if st.get("notes"):
@@ -167,6 +167,10 @@ def check_options(uni, px):
     mac = local("macro.json", {})
     old = [k for k, v in (mac.get("series") or {}).items() if (TODAY - dt.date.fromisoformat(v["d"][-1])).days > (75 if k == "UNRATE" else 20)]
     add("macro", "금리·경제지표가 최신", mac.get("series") and not old, ", ".join(old) or f"{len(mac.get('series', {}))}개")
+    notes = [str(x) for x in mac.get("notes") or []]
+    t10 = ((mac.get("series") or {}).get("T10Y") or {}).get("d") or [None]
+    t10age = (TODAY - dt.date.fromisoformat(t10[-1])).days if t10[-1] else 99
+    add("tsy", "재무부 금리 수집이 정상이고 5일 안의 값", not notes and t10age <= 5, "; ".join(notes[:2])[:90] or f"마지막 {t10[-1]}")
 
 
 # ───────── ③ 실제 적중 기록 ─────────

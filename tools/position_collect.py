@@ -627,7 +627,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     status = site_or_local("pos/status.json", {"t": 0, "notes": []})
-    if "--force" not in sys.argv and time.time() - status.get("t", 0) < REFRESH_H * 3600:
+    if "--force" not in sys.argv and "--kr" not in sys.argv and time.time() - status.get("t", 0) < REFRESH_H * 3600:
         # 새로 받지 않아도 배포본의 파일은 이어받아야 하므로 저장소에 복사해 둔다
         for f in status.get("files", []):
             if not re.fullmatch(r"[A-Za-z0-9_=-][A-Za-z0-9_.=-]*\.json", str(f)):   # 파일 이름 형태만(배포본 값이 경로를 벗어나지 못하게)
@@ -639,6 +639,22 @@ def main():
         print("포지션·수급: 최근에 받아 이전 데이터를 유지")
         return
     STATE["blocked"] = status.get("blocked", {})
+    if "--kr" in sys.argv:                        # 한국 장 마감 뒤: 투자자별 순매매만 갱신(다른 자료의 수집 시각은 그대로)
+        for w in load(os.path.join(DATA, "universe.json"), {"watch": []})["watch"]:
+            s = w["sym"]
+            if not s.endswith((".KS", ".KQ")):
+                continue
+            cur = site_or_local(f"pos/{safe(s)}.json", {"s": s, "t": 0})
+            try:
+                kr = kr_trend(s, cur.get("kr") or [])
+            except Exception as e:
+                print(s, "순매매 갱신 실패:", str(e)[:60])
+                continue
+            if kr:
+                cur["kr"], cur["t"] = kr, int(time.time())
+                dump(f"pos/{safe(s)}.json", cur)
+                print(s, "순매매", kr[-1][0])
+        return
     uni = load(os.path.join(DATA, "universe.json"), {"watch": []})
     us = [w for w in uni["watch"] if "." not in w["sym"]]
     kr = [w for w in uni["watch"] if w["sym"].endswith((".KS", ".KQ"))]

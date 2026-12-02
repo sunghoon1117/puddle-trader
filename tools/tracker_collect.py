@@ -221,7 +221,7 @@ def poll_person(e, seen, trades, log):
             code = t["code"] or "?"
             if not t["shares"]:
                 continue
-            tk = "" if info["ticker"] in ("N/A", "NONE") else info["ticker"]
+            tk = clean_ticker(info["ticker"])
             tid = "f4|%s|%d|%s" % (acc, t["idx"], e["key"])
             trades[tid] = {"id": tid, "source": "form4", "person_key": e["key"], "person": e["name"], "role": owner["role"], "ticker": tk, "issuer": info["issuer"], "security": t["security"],
                            "trade_date": t["date"], "filed_at": filed, "code": code, "side": "BUY" if code == "P" else "SELL" if code == "S" else "OTHER", "shares": t["shares"], "price": t["price"],
@@ -230,6 +230,37 @@ def poll_person(e, seen, trades, log):
             new += 1
         seen.add(key)
     return new
+
+
+def clean_ticker(t):
+    """공시의 티커 칸에 'LEN, LEN.B' 처럼 여러 개가 적히면 첫 번째만 쓴다"""
+    t = re.split(r"[,;/ ]+", str(t or "").strip().upper())[0] if t else ""
+    return "" if t in ("N/A", "NONE", "NA") else t
+
+
+def dedupe_form4(trades):
+    """같은 인물의 같은 거래(종목·거래일·코드·수량·거래 뒤 보유·직간접)가 '서로 다른 공시'에 두 번 있으면 나중 공시(정정)만 남긴다.
+    한 공시 안의 똑같은 줄들은 실제로 여러 건일 수 있어 건드리지 않는다."""
+    best = {}
+    for t in trades.values():
+        if t.get("source") != "form4":
+            continue
+        k = (t.get("person_key"), clean_ticker(t.get("ticker")), t.get("trade_date"), t.get("code"), t.get("shares"), t.get("owned_after"), t.get("direct"))
+        cur = best.get(k)
+        if cur is None or (t.get("filed_at") or "", t.get("acc") or "") > cur:
+            best[k] = (t.get("filed_at") or "", t.get("acc") or "")
+    drop = []
+    for i, t in trades.items():
+        if t.get("source") != "form4":
+            continue
+        if t.get("ticker"):
+            t["ticker"] = clean_ticker(t["ticker"])
+        k = (t.get("person_key"), t.get("ticker") or "", t.get("trade_date"), t.get("code"), t.get("shares"), t.get("owned_after"), t.get("direct"))
+        if k in best and (t.get("acc") or "") != best[k][1]:
+            drop.append(i)
+    for i in drop:
+        del trades[i]
+    return len(drop)
 
 
 def _tag(e):
@@ -440,6 +471,9 @@ def main():
         status["sec"] = "blocked"; status["notes"].append("SEC 접근 제한(%s) — 6시간 쉬었다가 재시도, 이전 데이터 유지" % e)
     except Exception as e:
         status["sec"] = "error"; status["notes"].append("SEC 수집 오류: " + str(e)[:80])
+    removed = dedupe_form4(trades)
+    if removed:
+        log("정정·중복 보고된 내부자 거래 %d건 제외" % removed)
     rows = sorted(trades.values(), key=lambda t: (t.get("filed_at") or "", t.get("trade_date") or ""), reverse=True)[:1500]
     def dump(n, o):   # 임시 파일에 쓴 뒤 교체(중간에 끊겨도 잘린 JSON 이 남지 않게)
         p = os.path.join(OUT, n)

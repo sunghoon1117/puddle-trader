@@ -400,7 +400,7 @@ function vStock() {
   <details class="card">
   <summary class="b sumh">종목 설정</summary><div class="form"><label class="f">레버리지 배율<select id="sLev">${[1, 2, 3].map(x => `<option ${x === w.lev ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">시장 베타<input id="sBeta" inputmode="decimal" value="${w.beta ?? 1}"></label><label class="f">유형<select id="sType"><option value="etf" ${w.type === 'etf' ? 'selected' : ''}>ETF</option><option value="stock" ${w.type === 'stock' ? 'selected' : ''}>개별주</option></select></label></div><div class="row" style="margin-top:10px"><button class="btn sm" id="sSave">저장</button><span class="sp"></span><button class="btn sm danger" id="delSym">삭제</button></div></details>`;
   el.innerHTML = h;
-  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '영상 비교 기록', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '이 종목의 과거', '가격 알림', '거물·내부자', '종목 설정']);
+  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '내 가격대 기록', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '이 종목의 과거', '가격 알림', '거물·내부자', '종목 설정']);
   drawChart(w.sym, bars, ta, ev.map(e => ({ d: Fx.d[e.i + 1], k: e.k })));
 }
 /* ───────── 캔들 차트 · 기술적 분석(선 긋기 규칙은 ta.js) ───────── */
@@ -863,7 +863,7 @@ function alertCard(sym) {
   <p class="small muted" style="margin:8px 0 0">앱을 열어 두었거나 백그라운드에 있을 때 장중 10초~수 분 간격으로 확인합니다. 앱을 완전히 종료하면 알림을 받을 수 없습니다(브라우저 정책).</p></div>`;
 }
 
-/* ───────── 차트 일정 표시 · 상대강도 · 추세선 알림 · 영상 비교 기록 · 위험 합계 ───────── */
+/* ───────── 차트 일정 표시 · 상대강도 · 추세선 알림 · 내 가격대 기록 · 위험 합계 ───────── */
 // 차트에 세로선으로 표시할 일정: FOMC·물가·고용(공식 일정, 미국 동부시간 날짜)과 이 종목의 실적 발표
 function chartEvents(sym) {
   const out = [], tag = t => /FOMC/.test(t) ? 'FOMC' : /소비자물가|CPI/.test(t) ? 'CPI' : /고용보고서/.test(t) ? '고용' : null;
@@ -898,7 +898,7 @@ function checkTL() {
 }
 const TLAT = {};
 
-/* 영상 비교 기록: 내가 영상·글에서 본 가격대를 적어 두고, 앱의 선과 이후 실제 가격에 견준다(출처 이름은 적지 않는다) */
+/* 내 가격대 기록: 직접 적어 둔 가격대를, 앱의 선과 이후 실제 가격에 견준다(출처 이름은 적지 않는다) */
 const RF_KINDS = [['support', '지지'], ['resist', '저항'], ['target', '목표'], ['wall', '옵션 벽'], ['ma', '이동평균']], RF_OK = RF_KINDS.map(x => x[0]);
 const rfName = k => (RF_KINDS.find(x => x[0] === k) || [k, k])[1];
 function rfNear(sym, r, b, A) {
@@ -922,7 +922,7 @@ function refCard(sym, b, A) {
   const all = (S.refs || []).map(r => [r, rfResult(r.sym, r)]).filter(([r, x]) => x && x.s !== '결과 대기' && x.s !== '닿지 않음'), kept = all.filter(([r, x]) => x.t === 'good').length;
   const rows = mine.map(r => { const x = rfResult(sym, r), n = rfNear(sym, r, b, A);
     return `<div class="ta-row"><div class="row"><b>${esc(rfName(r.k))} ${fmtPx(sym, r.p)}</b><span class="small muted">${esc(r.d)}</span><span class="sp"></span>${x ? pill(x.s, x.t) : ''}<button class="btn sm danger" data-rfdel="${esc(r.id)}" aria-label="삭제">✕</button></div><p class="small" style="margin:2px 0 0">${cur != null ? `지금 가격 대비 ${F.pct(r.p / cur - 1)}` : ''}${n ? ` · 앱의 가장 가까운 선: ${esc(n.n)} <b>${fmtPx(sym, n.p)}</b> (${F.pct(n.diff)})` : ''}${r.n ? `<br><span class="muted">${esc(r.n)}</span>` : ''}</p></div>`; }).join('');
-  return `<div class="card"><h2>영상 비교 기록 <span class="muted small">내가 본 가격대 · 앱·실제 결과와 비교 · 이 기기에만 저장</span></h2>${rows || '<p class="muted small" style="margin:0 0 8px">영상·글에서 본 지지·저항·목표가를 적어 두면 앱의 선과 얼마나 다른지, 이후 실제로 어땠는지 보여 줍니다.</p>'}
+  return `<div class="card"><h2>내 가격대 기록 <span class="muted small">직접 적은 가격 · 앱·실제 결과와 비교 · 이 기기에만 저장</span></h2>${rows || '<p class="muted small" style="margin:0 0 8px">눈여겨보는 지지·저항·목표가를 적어 두면 앱의 선과 얼마나 다른지, 이후 실제로 어땠는지 보여 줍니다.</p>'}
   ${all.length >= 3 ? `<p class="small muted" style="margin:6px 0">내 기록 전체: 결과가 난 ${all.length}건 중 기대대로 된 것(지지 유지·저항 돌파·목표 도달) ${kept}건${all.length < 20 ? ' — 건수가 적어 판단하기 어렵습니다' : ''}.</p>` : ''}
   <div class="form"><label class="f">종류<select id="rfKind">${RF_KINDS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="f">가격 (${isKR(sym) ? '₩' : '$'})<input id="rfPx" inputmode="decimal"></label><label class="f">본 날짜<input id="rfDate" type="date" value="${today}" max="${today}"></label><label class="f">메모(출처 이름 없이)<input id="rfNote" maxlength="60"></label></div><button class="btn sm pri" id="rfAdd" style="margin-top:8px">기록 추가</button>
   <details style="margin-top:10px"><summary class="small b" style="cursor:pointer">여러 줄 붙여넣기</summary><p class="small muted" style="margin:6px 0">한 줄에 하나: <b>티커 종류 가격 메모</b> (종류: 지지·저항·목표·벽·이평, 날짜 2026-12-01 형태를 넣으면 그 날짜). 티커를 생략하면 지금 종목입니다.</p><textarea id="rfBulk" placeholder="NVDA 저항 170 12/18 콜 벽"></textarea><button class="btn sm" id="rfImp" style="margin-top:6px">붙여넣기 적용</button></details></div>`;

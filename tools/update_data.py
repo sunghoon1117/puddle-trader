@@ -138,7 +138,7 @@ def fetch_fund(sym):
     first, last = cfps[yrs[0]], cfps[yrs[-1]]
     n = len(yrs) - 1
     cagr = (last / first) ** (1 / n) - 1 if first > 0 and last > 0 else None
-    # 도키 방식: 보수적 성장률(상한 20%, 하한 5%)·보수적 멀티플 18배·요구수익률 10%로 3년 후 가치를 현재가로 할인
+    # 보수적 방식: 성장률(상한 20%, 하한 5%)·보수적 멀티플 18배·요구수익률 10%로 3년 후 가치를 현재가로 할인
     g = min(.20, max(.05, cagr)) if cagr is not None else .05
     fair = last * (1 + g) ** 3 * 18 / 1.10 ** 3 if last > 0 else None
     out = {"cfps": round(last, 4), "g": round(g, 4), "cagr": None if cagr is None else round(cagr, 4), "mult": 18, "r": .10,

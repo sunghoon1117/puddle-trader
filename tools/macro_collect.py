@@ -21,17 +21,27 @@ def get(url, timeout):
 def treasury(years):
     ser = {"T3M": ([], []), "T2Y": ([], []), "T5Y": ([], []), "T10Y": ([], []), "T30Y": ([], [])}
     cols = {"T3M": "3 Mo", "T2Y": "2 Yr", "T5Y": "5 Yr", "T10Y": "10 Yr", "T30Y": "30 Yr"}
-    for y in years:
-        url = f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{y}/all?type=daily_treasury_yield_curve&field_tdr_date_value={y}&page&_format=csv"
-        rows = list(csv.DictReader(io.StringIO(get(url, 60))))
-        for r in sorted(rows, key=lambda r: dt.datetime.strptime(r["Date"], "%m/%d/%Y")):
+    # 재무부 공식 화면이 쓰는 파일(2026-12 주소 변경): 연도별 보관 CSV + 이번 달 CSV(보관본이 늦는 날 대비)
+    base = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    urls = [base + f"daily-treasury-rate-archives/par-yield-curve-rates-{y}.csv" for y in years] + [base + "current-month/par-yield-curve/csv/current-month.csv"]
+    byday = {}
+    for i, url in enumerate(urls):
+        try:
+            rows = list(csv.DictReader(io.StringIO(get(url, 60))))
+        except Exception:
+            if i < len(urls) - 1:
+                raise
+            continue                      # 이번 달 파일만 실패하면 보관 CSV 로 충분
+        for r in rows:
             d = dt.datetime.strptime(r["Date"], "%m/%d/%Y").strftime("%Y-%m-%d")
-            for k, c in cols.items():
-                try:
-                    v = float(r[c])
-                except (KeyError, ValueError):
-                    continue
-                ser[k][0].append(d); ser[k][1].append(v)
+            byday[d] = r
+    for d in sorted(byday):
+        for k, c in cols.items():
+            try:
+                v = float(byday[d][c])
+            except (KeyError, ValueError, TypeError):
+                continue
+            ser[k][0].append(d); ser[k][1].append(v)
     return {k: {"d": a, "v": b, "lag": 1} for k, (a, b) in ser.items() if a}
 
 
