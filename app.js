@@ -188,9 +188,9 @@ async function syncCNN(force) {
   if (!force && Date.now() - cnnTry < 5 * 6e4) return; cnnTry = Date.now();
   try {
     const j = await jget('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', 12000, { cache: 'no-store' }), fg = j.fear_and_greed; if (!fg || fg.score == null) throw new Error('형식');
-    const parts = {}; for (const k in CNN_PARTS) if (j[k]) parts[k] = { score: j[k].score, rating: j[k].rating };
-    const hist = ((j.fear_and_greed_historical || {}).data || []).map(p => ({ d: new Date(p.x).toISOString().slice(0, 10), v: p.y })).slice(-400);
-    CNN = { score: fg.score, rating: fg.rating, prev: fg.previous_close, w1: fg.previous_1_week, m1: fg.previous_1_month, y1: fg.previous_1_year, t: fg.timestamp, parts, hist }; IDB.set('cnn', CNN); return true;
+    const parts = {}; for (const k in CNN_PARTS) if (j[k]) parts[k] = { score: Math.floor(j[k].score), rating: j[k].rating };
+    const hist = ((j.fear_and_greed_historical || {}).data || []).map(p => ({ d: new Date(p.x).toISOString().slice(0, 10), v: Math.floor(p.y) })).slice(-400);   // CNN 화면은 소수점을 버려 표시한다 → 같은 값이 보이게 맞춤
+    CNN = { score: Math.floor(fg.score), rating: fg.rating, prev: fg.previous_close == null ? null : Math.floor(fg.previous_close), t: fg.timestamp, parts, hist }; IDB.set('cnn', CNN); return true;
   } catch (e) { return false; }
 }
 
