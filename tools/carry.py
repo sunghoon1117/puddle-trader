@@ -74,7 +74,7 @@ def main():
     n += newer("macro.json") + newer("calendar.json")
     # 거물 거래: 묶음 전체를 상태 파일의 시각으로 비교
     r, l = remote("tracker/status.json"), local("tracker/status.json")
-    if r and stamp(r) > stamp(l or {}):
+    if r and stamp(r) > stamp(l or {}) and r.get("sec_ok_at", 0) >= (l or {}).get("sec_ok_at", 0):   # PC 가 SEC 에서 더 새로 받은 파일은 서버의 나중 시각으로 덮지 않는다
         got = {f: remote("tracker/" + f) for f in ("trades.json", "f13.json", "co.json", "cusip.json", "state.json")}
         if all(v is not None for v in got.values()):
             for f, v in got.items():
