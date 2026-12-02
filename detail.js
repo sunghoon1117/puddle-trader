@@ -36,7 +36,6 @@ function dtSeries(key) {
   const mk = (title, d, v, o) => ({ title, d, v, desc: '', unit: '', mode: 'pct', dec: 2, ...o });
   if (k === 'px') { const s = PX[a]; if (!s || s.c.length < 5) return null; const meta = DT_DESC[a] || [(MKT_ROWS.find(r => r[1] === a) || [a])[0], '', ''], y = ['^TNX', '^FVX', '^IRX'].includes(a); return mk(meta[0], s.d, s.c, { desc: meta[1], unit: meta[2], mode: y ? 'abs' : 'pct', dec: s.c.at(-1) >= 1000 ? 0 : 2, src: 'Yahoo Finance(지연·잠정 가능)' }); }
   if (k === 'mac') { const s = MAC && MAC.series && MAC.series[a]; if (!s) return null; const m = MAC_DESC[a] || [a, '', '']; return mk(m[0], s.d, s.v, { desc: m[1], unit: m[2], mode: 'abs', src: '미 재무부·FRED 공식 자료(발표 지연 ' + (s.lag || 0) + '일)', dec: a === 'ICSA' || a === 'WALCL' ? 0 : 2 }); }
-  if (k === 'wk') { const o = WK[a] && WK[a].raw; if (!o) return null; const m = WK_LIST.find(x => x[0] === a) || [a, a, '', 'h24'], idx = o.kind === 'idx'; return mk(m[1] + (idx ? ' · 최근 1개월(일봉)' : ' · 1시간봉(한국시간)'), o.t.map(x => new Date(x + 9 * 36e5).toISOString().slice(0, idx ? 10 : 16)), o.c, { desc: m[2] + (idx ? '. 최근 1개월 일봉 종가입니다.' : '. 최근 5일 1시간 간격 시세입니다.') + ' 참고 정보이며 매수 점수에는 반영되지 않습니다.', unit: idx ? '' : '$', mode: 'pct', dec: o.c.at(-1) >= 1000 ? 0 : 2, src: 'Yahoo Finance(지연·잠정 가능)' }); }
   if (k === 'dd') { const s = PX[a]; if (!s || s.c.length < 30) return null; let m = -Infinity; const d = [], v = []; for (let i = 0; i < s.c.length; i++) { if (!(isFinite(s.c[i]) && s.c[i] > 0)) continue; m = Math.max(m, s.c[i]); d.push(s.d[i]); v.push((s.c[i] / m - 1) * 100); } const w = S.watch.find(x => x.sym === a); return mk((w ? dispName(w) : a) + ' · 전고점 대비 하락률', d, v, { desc: '그 시점까지의 최고가(전고점)보다 얼마나 내려와 있었는지입니다. 0%면 신고가이고, 깊을수록 많이 빠진 상태입니다.', unit: '%', mode: 'abs', dec: 1, src: 'Yahoo Finance 일봉(수정주가 기준 아님·분할 반영)' }); }
   if (k === 'per') {   // 일별 PER 추이: 종가 ÷ (발표 지연 45일을 반영한 최근 12개월 EPS)
     const raw = valRaw(a), eps = raw && raw.t && raw.t.DilutedEPS, s = PX[a], vc = valCalc(a); if (!eps || eps.length < 3 || !s || vc.curMismatch) return dtSeries('val:' + a + ':PeRatio');
@@ -54,11 +53,9 @@ function dtSeries(key) {
   }
   if (k === 'sv') { const d0 = POS[posFile(a)], r = (d0 && d0.shortVol || []).filter(x => x[2] > 0); if (r.length < 2) return null; return mk(a + ' · 일별 공매도 거래 비중', r.map(x => x[0]), r.map(x => x[1] / x[2] * 100), { desc: '하루 거래 중 공매도로 체결된 비율입니다(FINRA 장외 보고 기준). 시장조성자 거래도 포함되어 숏 포지션 규모와는 다릅니다.', unit: '%', mode: 'abs', dec: 1, src: 'FINRA 일별 공매도 거래량' }); }
   if (k === 'kr') { const d0 = POS[posFile(a)], r = d0 && d0.kr; if (!r || r.length < 2) return null; const i = { ind: 1, inst: 2, frgn: 3 }[b], nm = { ind: '개인', inst: '기관', frgn: '외국인' }[b]; if (!i) return null; let s = 0; return mk(a + ' · ' + nm + ' 누적 순매수(주)', r.map(x => x[0]), r.map(x => (s += x[i] || 0)), { desc: '수집 기간 첫날부터 더한 순매수 수량입니다. 올라가면 계속 사는 중, 내려가면 파는 중입니다.', unit: '', mode: 'abs', dec: 0, src: '네이버 금융' }); }
-  if (k === 'cft') { const m = POS.cot && POS.cot.net && POS.cot.net[a]; if (!m || m.rows.length < 20) return null; const x = cftStat(m); return mk(m.name + ' · ' + (CFT_KIND[m.kind] || '') + ' 순포지션', m.rows.map(r => r[0]), x.net, { desc: '(롱−숏)÷미결제약정(%)입니다. +면 순매수, −면 순매도이며 화요일 기준·금요일 발표입니다. 차익 거래·헤지용 포지션도 섞여 있어 수준보다 변화를 봅니다.', unit: '%', mode: 'abs', dec: 1, src: m.kind === 'mm' ? 'CFTC 세분류(Disaggregated) 주간 보고서' : m.kind === 'nc' ? 'CFTC 구 양식(Legacy) 주간 보고서' : 'CFTC TFF 주간 보고서' }); }
-  if (k === 'cta') { const m = ctaCalc(a); if (!m) return null; const ix = m.idx.map((v, i) => v == null ? -1 : i).filter(i => i >= 0); return mk('CTA 가격 모형 · ' + ((CTA_MKTS.find(x => x[0] === a) || [a, a])[1]), ix.map(i => m.d[i]), ix.map(i => m.idx[i]), { desc: '가격으로 계산한 추세추종 모형 값입니다(실제 보유 아님). +면 순매수, −면 순매도 쪽이며 100 은 최근 5년 중 가장 큰 크기입니다.', unit: '', mode: 'abs', dec: 0, src: '앱 자체 계산(Yahoo 가격)' }); }
+  if (k === 'cft') { const m = POS.cot && POS.cot.net && POS.cot.net[a]; if (!m || m.rows.length < 20) return null; const x = cftStat(m); return mk(m.name + ' · ' + (CFT_KIND[m.kind] || '') + ' 순포지션', m.rows.map(r => r[0]), x.net, { desc: '(롱−숏)÷미결제약정(%)입니다. +면 순매수, −면 순매도이며 화요일 기준·금요일 발표입니다. 차익 거래·헤지용 포지션도 섞여 있어 수준보다 변화를 봅니다.', unit: '%', mode: 'abs', dec: 1, src: m.kind === 'mm' ? 'CFTC 세분류(Disaggregated) 주간 보고서' : 'CFTC TFF 주간 보고서' }); }
   if (k === 'margin') { const m = POS.leverage && POS.leverage.margin; if (!m || m.length < 24) return null; return mk('미국 신용융자 잔고(십억 달러)', m.map(x => x[0] + '-01'), m.map(x => x[1] / 1000), { desc: '증권사에서 돈을 빌려 산 잔액입니다(월말 기준). 빠르게 늘면 빚을 낸 투자가 많아진 것이고, 급감은 강제 청산과 함께 나타나곤 합니다.', unit: '', mode: 'pct', dec: 0, src: 'FINRA 신용융자 통계(월간)' }); }
   if (k === 'lev') { const s = POS.leverage && POS.leverage.sets && POS.leverage.sets[a]; if (!s) return null; const x = levStat(s); return mk(a + ' · 레버리지 ETF 상승형 거래 비중', s.rows.map(r => r[0]), x.ma.map(v => v * 100), { desc: '상승형 ETF 거래대금 ÷ (상승형+하락형), 배수 반영 5일 평균입니다. 보유 잔고가 아니라 거래입니다.', unit: '%', mode: 'abs', dec: 0, src: 'Yahoo Finance 일봉' }); }
-  if (k === 'cot') { const m = POS.cot && POS.cot.markets && POS.cot.markets[a]; if (!m) return null; const g = COT_GROUPS.find(x => x[0] === b); if (!g) return null; return mk(m.name + ' · ' + g[1] + ' 순포지션(롱−숏)', m.hist.map(x => x.d), m.hist.map(x => x[b][0] - x[b][1]), { desc: g[2] + '. 롱 계약에서 숏 계약을 뺀 값입니다(화요일 기준, 금요일 발표). 헤지 목적의 숏도 포함됩니다.', unit: '', mode: 'abs', dec: 0, src: 'CFTC TFF 주간 보고서' }); }
   if (!MK && ['fear', 'vixts', 'breadth', 'qdd'].includes(k)) return null;
   if (k === 'fear') { const ix = MK.d.map((_, i) => i).filter(i => MK.fear[i] != null); const m = DT_DESC.fear; return mk(m[0], ix.map(i => MK.d[i]), ix.map(i => MK.fear[i]), { desc: m[1], unit: m[2], mode: 'abs', dec: 0, src: '앱 자체 계산(가격 기반)', band: [[0, 25, '탐욕'], [25, 45, '탐욕 우세'], [45, 55, '중립'], [55, 75, '공포'], [75, 100, '극단적 공포']] }); }
   if (k === 'vixts') { const ix = MK.d.map((_, i) => i).filter(i => MK.vix[i] != null && MK.v3[i]); const m = DT_DESC.vixts; return mk(m[0], ix.map(i => MK.d[i]), ix.map(i => MK.vix[i] / MK.v3[i]), { desc: m[1], unit: '', mode: 'abs', dec: 2, src: 'Yahoo Finance' }); }
@@ -156,6 +153,8 @@ function valCalc(sym) {
   }
   o.pcf = px && f.cfps > 0 && !o.curMismatch ? px / f.cfps : null; o.cfy = px && f.cfps > 0 && !o.curMismatch ? f.cfps / px : null; o.fcfy = fcf && (mcNow || o.mc) && !o.curMismatch ? fcf / (mcNow || o.mc) : null; o.cagr = f.cagr ?? null;
   o.roe = ni != null && eq > 0 ? ni / eq : null; o.opm = oi != null && rev > 0 ? oi / rev : null; o.npm = ni != null && rev > 0 ? ni / rev : null; o.de = debt != null && eq > 0 ? debt / eq : null; o.netcash = debt != null && cash != null && !o.curMismatch ? cash - debt : null;
+  // 야후가 시가총액·PBR·PSR 을 주지 않는 종목(한국 등)은 주식 수 × 현재가로 계산
+  if (mcNow && !o.curMismatch) { if (o.mc == null) { o.mc = mcNow; o.mcCalc = true; } if (o.pbr == null && eq > 0) { o.pbr = mcNow / eq; o.pbrCalc = true; } if (o.psr == null && rev > 0) { o.psr = mcNow / rev; o.psrCalc = true; } }
   const rp = prevYr(a.TotalRevenue), np = prevYr(a.NetIncome); o.revg = rev != null && rp > 0 ? rev / rp - 1 : null; o.nig = ni != null && np > 0 ? ni / np - 1 : null; o.divy = div != null && (mcNow || o.mc) && !o.curMismatch ? -div / (mcNow || o.mc) : null;
   o.year = a.TotalRevenue ? Object.keys(a.TotalRevenue).sort().at(-1) : null; o.has = !!(raw && (Object.keys(a).length || Object.keys(t).length)); return o;
 }
@@ -172,41 +171,43 @@ function valCard(sym) {
   const cur = isKR(sym) ? '₩' : '$', big = x => x == null ? '–' : (Math.abs(x) >= 1e12 ? (x / 1e12).toFixed(2) + '조' : Math.abs(x) >= 1e8 ? (x / 1e8).toFixed(0) + '억' : x.toFixed(0));
   const bigU = x => x == null ? '–' : Math.abs(x) >= 1e12 ? cur + (x / 1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? cur + (x / 1e9).toFixed(1) + 'B' : cur + (x / 1e6).toFixed(0) + 'M';
   const fair = ent.fair, pf = fair ? lv.price / fair : null;
-  h += `<h3 style="margin-top:14px">현금흐름·가치 <span class="muted small">(영업현금흐름 중심)</span></h3>`;
   h += row('주가 ÷ 영업현금흐름(P/CF)', v.pcf != null ? fm(v.pcf) + '배' : '–', T(v.pcf, 18, 30, true), '영업현금흐름 18배를 적정 멀티플로 사용 (' + (FUND[sym] ? '기준 ' + esc(FUND[sym].asof) : '') + ')');
-  h += row('영업현금흐름 수익률', pc(v.cfy), T(v.cfy, .055, .02), '주당 영업현금흐름 ÷ 주가 (높을수록 주가 대비 현금 창출이 큼)');
-  h += row('잉여현금흐름(FCF) 수익률', pc(v.fcfy), T(v.fcfy, .04, 0), '설비투자까지 뺀 현금 ÷ 시가총액. 설비투자 부담도 확인 (추세는 FCF 금액)', 'va:' + sym + ':FCF', sp('va:' + sym + ':FCF'));
-  h += row('영업현금흐름 연평균 성장(CAGR)', pc(v.cagr, 0), T(v.cagr, .15, 0), '적정가 계산에 5~20% 범위로 보수 반영', 'va:' + sym + ':OCF', sp('va:' + sym + ':OCF'));
   h += row('적정가 대비 현재가', pf != null ? (pf * 100).toFixed(0) + '%' : '–', pf == null ? null : pf <= .85 ? ['추정 적정가보다 낮음', 'mut'] : pf >= 1.2 ? ['추정 적정가보다 높음', 'mut'] : ['추정 적정가 부근', 'mut'], fair ? '적정가 ' + fmtPx(sym, fair) + ' (' + ent.fairSrc + ')' : '적정가 계산 불가(현금흐름 부족)');
-  h += `<h3 style="margin-top:14px">밸류에이션 <span class="muted small">(일반 지표)</span></h3>`;
   const perTxt = v.per === 'neg' ? '적자' : v.per != null ? fm(v.per) + '배' : '–', perNote = (v.per > 0 && v.perMed ? `과거 중앙값 ${fm(v.perMed)}배 대비 ${(v.per / v.perMed * 100).toFixed(0)}%` : '주가 ÷ 12개월 주당순이익') + (v.curMismatch ? ' · 재무 통화 차이로 야후 제공 PER 사용' : '') + (v.perAsof ? ` · EPS ${v.eps != null ? v.eps.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '–'} (${esc(v.perAsof)})` : '');
   h += row('PER', perTxt, typeof v.per === 'number' && v.perMed ? (v.per <= v.perMed * .85 ? ['자기 과거 중앙값보다 낮음(싸다는 뜻 아님)', 'mut'] : v.per >= v.perMed * 1.2 ? ['자기 과거 중앙값보다 높음', 'mut'] : ['자기 과거 중앙값 수준', 'mut']) : null, perNote, 'per:' + sym, sp('per:' + sym));
   const was = (k, f = x => fm(x, 2) + '배') => { const a = v.adj[k], last = ((valRaw(sym) || {}).t || {})[k]; return a ? ` · 현재가 환산(야후 ${esc(a.d)} 값 ${f(a.raw)})` : last && last.length ? ` · 야후 ${esc(last.at(-1)[0])} 값 그대로` : ''; };
   h += row('선행 PER (야후 추정)', v.fper != null ? fm(v.fper) + '배' : '–', null, '추정치라 틀릴 수 있음' + was('ForwardPeRatio'), 'val:' + sym + ':ForwardPeRatio');
-  h += row('PBR', v.pbr != null ? fm(v.pbr, 2) + '배' : '–', null, '주가 ÷ 주당순자산' + was('PbRatio'), 'val:' + sym + ':PbRatio', sp('val:' + sym + ':PbRatio'));
-  h += row('PSR', v.psr != null ? fm(v.psr, 2) + '배' : '–', null, '시가총액 ÷ 매출' + was('PsRatio'), 'val:' + sym + ':PsRatio', sp('val:' + sym + ':PsRatio'));
+  h += row('PBR', v.pbr != null ? fm(v.pbr, 2) + '배' : '–', null, '주가 ÷ 주당순자산' + (v.pbrCalc ? ' · 시가총액÷자기자본(앱 계산)' : was('PbRatio')), 'val:' + sym + ':PbRatio', sp('val:' + sym + ':PbRatio'));
+  h += row('ROE (자기자본이익률)', pc(v.roe), T(v.roe, .15, .05), '순이익 ÷ 자기자본 — 15%↑이면 높은 편', 'va:' + sym + ':ROE', sp('va:' + sym + ':ROE'));
+  h += '<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">나머지 지표 보기</summary>';
+  h += `<h3 style="margin-top:14px">현금흐름·가치 <span class="muted small">(영업현금흐름 중심)</span></h3>`;
+  h += row('영업현금흐름 수익률', pc(v.cfy), T(v.cfy, .055, .02), '주당 영업현금흐름 ÷ 주가 (높을수록 주가 대비 현금 창출이 큼)');
+  h += row('잉여현금흐름(FCF) 수익률', pc(v.fcfy), T(v.fcfy, .04, 0), '설비투자까지 뺀 현금 ÷ 시가총액. 설비투자 부담도 확인 (추세는 FCF 금액)', 'va:' + sym + ':FCF', sp('va:' + sym + ':FCF'));
+  h += row('영업현금흐름 연평균 성장(CAGR)', pc(v.cagr, 0), T(v.cagr, .15, 0), '적정가 계산에 5~20% 범위로 보수 반영', 'va:' + sym + ':OCF', sp('va:' + sym + ':OCF'));
+  h += `<h3 style="margin-top:14px">밸류에이션 <span class="muted small">(일반 지표)</span></h3>`;
+  h += row('PSR', v.psr != null ? fm(v.psr, 2) + '배' : '–', null, '시가총액 ÷ 매출' + (v.psrCalc ? ' · 앱 계산' : was('PsRatio')), 'val:' + sym + ':PsRatio', sp('val:' + sym + ':PsRatio'));
   h += row('EV/EBITDA', v.evebitda != null ? fm(v.evebitda) + '배' : '–', null, '기업가치(부채 포함) ÷ 영업이익+감가상각' + was('EnterprisesValueEBITDARatio'), 'val:' + sym + ':EnterprisesValueEBITDARatio', sp('val:' + sym + ':EnterprisesValueEBITDARatio'));
-  h += row('시가총액', bigU(v.mc), null, was('MarketCap', bigU).replace(/^ · /, ''), 'val:' + sym + ':MarketCap');
+  h += row('시가총액', bigU(v.mc), null, v.mcCalc ? '주식 수 × 현재가(앱 계산)' : was('MarketCap', bigU).replace(/^ · /, ''), 'val:' + sym + ':MarketCap');
   h += row('배당수익률', pc(v.divy), null, '연간 배당 지급액 ÷ 시가총액');
   h += `<h3 style="margin-top:14px">재무 건전성 <span class="muted small">(${esc(v.year || '')} 사업연도 기준)</span></h3>`;
-  h += row('ROE (자기자본이익률)', pc(v.roe), T(v.roe, .15, .05), '순이익 ÷ 자기자본 — 15%↑이면 높은 편', 'va:' + sym + ':ROE', sp('va:' + sym + ':ROE'));
   h += row('영업이익률', pc(v.opm), T(v.opm, .2, .05), '영업이익 ÷ 매출', 'va:' + sym + ':OPM', sp('va:' + sym + ':OPM'));
   h += row('순이익률', pc(v.npm), T(v.npm, .15, .03), '순이익 ÷ 매출', 'va:' + sym + ':NPM', sp('va:' + sym + ':NPM'));
   h += row('매출 증가율 (전년 대비)', pc(v.revg), T(v.revg, .1, 0), '', 'va:' + sym + ':REVG', sp('va:' + sym + ':REVG'));
   h += row('순이익 증가율 (전년 대비)', pc(v.nig), T(v.nig, .1, 0), '', 'va:' + sym + ':NIG', sp('va:' + sym + ':NIG'));
   h += row('부채 ÷ 자기자본', v.de != null ? (v.de * 100).toFixed(0) + '%' : '–', T(v.de, 1, 2, true), v.netcash != null ? (v.netcash >= 0 ? '순현금 ' : '순부채 ') + bigU(Math.abs(v.netcash)) : '100% 이하 낮은 편 · 200%↑ 높은 편', 'va:' + sym + ':DE', sp('va:' + sym + ':DE'));
+  h += '</details>';
   h += `<p class="small muted" style="margin:10px 0 0">앱의 핵심 판단은 <b>영업현금흐름 기반 적정가·추세(200일선)·RSI</b>를 씁니다. PER·PBR 등은 일반 참고 지표이며, ‘양호·부담’ 표시는 통용되는 대략적 기준이라 <b>업종마다 다릅니다</b>. 야후 파이낸스 재무 자료(분기 갱신·지연·오류 가능) 기반이고 매수 점수에는 반영되지 않습니다.</p></div>`;
   return h;
 }
 
 /* ───────── 종목: 신호 근거(추세 + 가치 신호를 합쳐 보여 줌) ───────── */
-function signalCard(sym) {
+function signalCard(sym, sm) {
   const ent = FEAT[sym], lv = LIVE[sym]; if (!ent || !lv) return '';
   const Fx = ent.F, prm = params(), by = new Map();
   for (const L of ['P', 'D']) for (const r of E.explain(Fx, L, prm)) { if (r.na || r.id.startsWith('man_')) continue; const o = by.get(r.id); if (!o || (r.on && !o.on)) by.set(r.id, r); }
   const all = [...by.values()], on = all.filter(r => r.on && r.type !== 'warn'), warn = all.filter(r => r.on && r.type === 'warn'), off = all.filter(r => !r.on && r.type !== 'warn');
   const li = r => `<div class="small" style="padding:3px 0"><span class="${r.type === 'warn' ? 'neg' : 'pos'}">●</span> ${esc(r.label)} <span class="muted">— ${esc(r.detail)}</span></div>`;
-  return `<div class="card"><h2>신호 근거 <span class="muted small">통합 ${lv.lens.C.score}점 · 추세 ${lv.lens.P.score} · 가치 ${lv.lens.D.score}</span></h2><div class="small b">켜진 신호 ${on.length}개</div>${on.map(li).join('') || '<div class="small muted">켜진 신호 없음</div>'}${warn.length ? '<div class="small b" style="margin-top:8px">주의</div>' + warn.map(li).join('') : ''}<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">아직 안 켜진 신호 ${off.length}개</summary>${off.map(r => `<div class="small muted" style="padding:2px 0">○ ${esc(r.label)} — ${esc(r.detail)}</div>`).join('')}</details><p class="small muted" style="margin:8px 0 0">점수는 확률이 아닙니다. 과거 검증에서 의미가 있었던 것은 신호가 처음 켜진 구간뿐입니다.</p></div>`;
+  return `<div class="card"><h2>신호 근거 <span class="muted small">통합 ${lv.lens.C.score}점 · 추세 ${lv.lens.P.score} · 가치 ${lv.lens.D.score}</span></h2><div class="small b">켜진 신호 ${on.length}개</div>${on.map(li).join('') || '<div class="small muted">켜진 신호 없음</div>'}${warn.length ? '<div class="small b" style="margin-top:8px">주의</div>' + warn.map(li).join('') : ''}<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">아직 안 켜진 신호 ${off.length}개</summary>${off.map(r => `<div class="small muted" style="padding:2px 0">○ ${esc(r.label)} — ${esc(r.detail)}</div>`).join('')}</details><p class="small muted" style="margin:8px 0 0">점수는 확률이 아닙니다. 과거 검증에서 의미가 있었던 것은 신호가 처음 켜진 구간뿐입니다.</p>${sm ? `<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">이 종목의 과거 신호 성과: 60일 뒤 오름 ${F.p0(sm.h[60].win)} (아무 날 ${F.p0(sm.h[60].baseWin)})</summary><dl class="kv"><dt>신호 횟수</dt><dd>${esc(sm.n)}회</dd><dt>60일 평균 수익</dt><dd>${F.pct(sm.h[60].mean)} <span class="muted small">(아무 날 ${F.pct(sm.h[60].baseMean)})</span></dd><dt>120일 뒤 오름</dt><dd>${F.p0(sm.h[120].win)}</dd><dt>신호 후 60일 내 최대 낙폭(중앙값)</dt><dd class="neg">${F.pct(sm.mae)}</dd></dl><p class="small muted">상승 종목 위주의 과거 구간이라 실제보다 좋게 나올 수 있습니다.</p></details>` : ''}</div>`;
 }
 
 /* ───────── 종목 추가(검색) ───────── */
@@ -275,7 +276,7 @@ function ddCard(sym) {
   const ia = c.indexOf(maxOf(c)), ath = c[ia], i52h = i52 + c.slice(i52).indexOf(hi52), days = (a, b) => Math.round((Date.parse(d[b]) - Date.parse(d[a])) / 864e5);
   const eps = ddEpisodes(c, w && w.lev > 1 ? .3 : .15), mdd = ddEpisodes(c, 0).reduce((m, e) => (e.depth < m.depth ? e : m), { depth: 0 }), top = [...eps].sort((x, y) => x.depth - y.depth).slice(0, 5), pos = hi52 > lo52 ? (last - lo52) / (hi52 - lo52) : 1;
   const dd52 = last / hi52 - 1, ddA = last / ath - 1;
-  return `<div class="card"><h2>고점 대비 하락 <span class="muted small">전고점·52주 고점·역대 낙폭</span></h2>
+  return `<div class="card"><h2>고점 대비 하락 <span class="muted small">52주 고점 ${F.pct(dd52)} · 역대 최고 ${F.pct(ddA)}</span></h2>
   <dl class="kv"><dt>현재가</dt><dd>${fmtPx(sym, last)}</dd><dt>52주 고점 (${esc(d[i52h])})</dt><dd>${fmtPx(sym, hi52)} · <b class="${cls(dd52)}">${F.pct(dd52)}</b></dd><dt>전고점 = 역대 최고 (${esc(d[ia])})</dt><dd>${fmtPx(sym, ath)} · <b class="${cls(ddA)}">${F.pct(ddA)}</b></dd><dt>전고점 이후</dt><dd>${ia === n - 1 ? '오늘이 신고가' : days(ia, n - 1).toLocaleString() + '일 경과'}</dd><dt>52주 저점 대비</dt><dd class="${cls(last / lo52 - 1)}">${F.pct(last / lo52 - 1)}</dd><dt>역대 최대 낙폭</dt><dd><b class="neg">${F.pct(mdd.depth)}</b>${mdd.pk != null && mdd.depth ? ` <span class="muted small">(${esc(d[mdd.pk])} → ${esc(d[mdd.tr])})</span>` : ''}</dd></dl>
   <div style="margin:10px 0 4px"><div class="small muted" style="display:flex;justify-content:space-between"><span>52주 저점 ${fmtPx(sym, lo52)}</span><span>52주 고점 ${fmtPx(sym, hi52)}</span></div><div class="bar"><i style="width:${Math.round(Math.min(1, Math.max(0, pos)) * 100)}%"></i></div><div class="small muted" style="margin-top:2px">52주 범위 안에서 ${Math.round(Math.min(1, Math.max(0, pos)) * 100)}% 위치</div></div>
   <div class="row" style="margin:8px 0"><button class="btn sm" data-dt="dd:${esc(sym)}">하락률 추이 보기</button></div>

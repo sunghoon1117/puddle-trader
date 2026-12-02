@@ -52,7 +52,7 @@ async function ta() {
         const p = dir < 0 ? b.h : b.l; if (Math.abs(L.at(L.a) / p[L.a] - 1) > 1e-6 || Math.abs(L.at(L.z) / p[L.z] - 1) > 1e-6 || L.z > t - TA.K) bad.push(`${sym} t=${t} 선의 기준점`);
       }
       // 새 보조지표·장기선도 이후 자료를 지워도 같아야 한다
-      const cutB = Object.fromEntries(Object.entries(b).map(([k, a]) => [k, a.slice(0, t + 1)])), ind = s => [TA.rsiAll(s.c)[t], TA.macdAll(s.c).hist[t], TA.cci(s)[t], TA.mfi(s)[t], TA.tsi(s.c).line[t], TA.bollinger(s.c).up[t], TA.cta(s.c).pos[t]], lt = s => { const L = TA.longLines(s, t); return L && ['down', 'up'].map(k => L[k] && [L[k].a, L[k].z, L[k].brk]); };
+      const cutB = Object.fromEntries(Object.entries(b).map(([k, a]) => [k, a.slice(0, t + 1)])), ind = s => [TA.rsiAll(s.c)[t], TA.macdAll(s.c).hist[t], TA.cci(s)[t], TA.mfi(s)[t], TA.tsi(s.c).line[t], TA.bollinger(s.c).up[t]], lt = s => { const L = TA.longLines(s, t); return L && ['down', 'up'].map(k => L[k] && [L[k].a, L[k].z, L[k].brk]); };
       if (t % 55 === 25) { n++; if (JSON.stringify(ind(b)) !== JSON.stringify(ind(cutB)) || JSON.stringify(lt(b)) !== JSON.stringify(lt(cutB))) bad.push(`${sym} t=${t} 지표·장기선 미래 참조`); }
       for (const q of A.patterns) { n++; const last = q.pts[q.pts.length - 1], top = TA.PATTERNS[q.type][1] < 0; if (last > t - TA.K || (q.conf != null && (q.conf > t || q.conf < last + TA.K || !(top ? b.c[q.broke] < q.neck(q.broke) : b.c[q.broke] > q.neck(q.broke))))) bad.push(`${sym} t=${t} ${q.type} 패턴 조건`); }
     }

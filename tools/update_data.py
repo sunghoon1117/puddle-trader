@@ -124,14 +124,18 @@ def update_symbol(sym, force_full):
 
 
 def fetch_fund(sym):
-    types = "annualOperatingCashFlow,annualDilutedAverageShares,annualFreeCashFlow,annualCapitalExpenditure"
+    types = "annualOperatingCashFlow,annualDilutedAverageShares,annualOrdinarySharesNumber,annualFreeCashFlow,annualCapitalExpenditure"
     j = http(f"https://{{H}}/ws/fundamentals-timeseries/v1/finance/timeseries/{sym}?symbol={sym}&type={types}&period1=1400000000&period2={int(time.time())}")
     ser = {}
     for it in j["timeseries"]["result"]:
         k = it["meta"]["type"][0]
         ser[k] = {x["asOfDate"][:4]: x["reportedValue"]["raw"] for x in it.get(k, []) if x and x.get("reportedValue")}
     ocf, sh = ser.get("annualOperatingCashFlow", {}), ser.get("annualDilutedAverageShares", {})
-    yrs = sorted(y for y in ocf if y in sh and sh[y])
+    yrs, basis = sorted(y for y in ocf if y in sh and sh[y]), "diluted"
+    if len(yrs) < 2:      # 한국 종목은 야후가 평균 주식 수를 주지 않는다 → 결산일 보통주 수로 계산
+        end = ser.get("annualOrdinarySharesNumber", {})      # 해마다 우선주 포함 여부가 달라 보여, 가장 최근 결산일의 주식 수를 모든 해에 쓴다
+        sh, basis = ({y: end[max(end)] for y in ocf} if end else {}), "latest-yearend"
+        yrs = sorted(y for y in ocf if y in sh and sh[y])
     if len(yrs) < 2:
         raise RuntimeError("재무 데이터 부족")
     cfps = {y: ocf[y] / sh[y] for y in yrs}
@@ -142,7 +146,7 @@ def fetch_fund(sym):
     g = min(.20, max(.05, cagr)) if cagr is not None else .05
     fair = last * (1 + g) ** 3 * 18 / 1.10 ** 3 if last > 0 else None
     out = {"cfps": round(last, 4), "g": round(g, 4), "cagr": None if cagr is None else round(cagr, 4), "mult": 18, "r": .10,
-           "years": yrs, "fair": None if fair is None else round(fair, 2), "asof": yrs[-1]}
+           "years": yrs, "fair": None if fair is None else round(fair, 2), "asof": yrs[-1], "shares": basis}
     try:
         out["raw"] = fetch_val_raw(sym)       # 투자지표(PER·PBR·ROE 등)용 원자료 — 계산은 앱이 한다
     except Exception as e:
@@ -150,7 +154,7 @@ def fetch_fund(sym):
     return out
 
 
-VAL_ANNUAL = ["annualTotalRevenue", "annualGrossProfit", "annualOperatingIncome", "annualNetIncome", "annualEBITDA", "annualStockholdersEquity",
+VAL_ANNUAL = ["annualOrdinarySharesNumber", "annualTotalRevenue", "annualGrossProfit", "annualOperatingIncome", "annualNetIncome", "annualEBITDA", "annualStockholdersEquity",
               "annualTotalDebt", "annualCashAndCashEquivalents", "annualOperatingCashFlow", "annualFreeCashFlow", "annualCashDividendsPaid", "annualBasicAverageShares"]
 VAL_TRAIL = ["trailingPeRatio", "trailingForwardPeRatio", "trailingPbRatio", "trailingPsRatio", "trailingPegRatio",
              "trailingEnterprisesValueEBITDARatio", "trailingMarketCap", "trailingDilutedEPS"]
@@ -170,6 +174,9 @@ def fetch_val_raw(sym):
             a[k[6:]] = {x["asOfDate"][:4]: x["reportedValue"]["raw"] for x in rows[-6:]}
         else:
             t[k[8:]] = [[x["asOfDate"], round(x["reportedValue"]["raw"], 4)] for x in rows[-24:]]
+    end = a.pop("OrdinarySharesNumber", None)
+    if end and not a.get("BasicAverageShares"):
+        a["BasicAverageShares"] = end        # 평균 주식 수가 없으면 결산일 보통주 수
     return {"a": a, "t": t}
 
 

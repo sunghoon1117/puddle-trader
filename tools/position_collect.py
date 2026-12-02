@@ -1,6 +1,6 @@
 """포지션·수급 수집(정적 모드) → data/pos/*.json. 모두 무료 공개 자료이며 점수에는 반영하지 않는 참고 정보다.
   · 옵션 미결제약정(행사가·만기): OCC(옵션청산회사) 공개 series-search (전 영업일 기준)
-  · 선물 포지션(기관·헤지펀드·딜러·소규모): CFTC 주간 TFF 보고서(화요일 기준·금요일 발표)
+  · CTA·헤지펀드 선물 순포지션: CFTC 주간 보고(화요일 기준·금요일 발표)
   · 공매도: FINRA 일별 공매도 거래량 파일, Nasdaq 상장 종목은 격주 공매도 잔고
   · 기관 보유 요약: Nasdaq 공개 API(13F 기반)
   · 한국 투자자별 순매매(개인·기관·외국인): 네이버 금융 공개 JSON
@@ -18,8 +18,6 @@ DATA = os.path.join(ROOT, "data")
 OUT = os.path.join(DATA, "pos")
 SITE = os.environ.get("SITE_URL", "").strip().rstrip("/")
 UA = {"User-Agent": "puddle-trader/1.0 (personal research)"}
-INDEX_OPT = ["SPX", "NDX", "VIX"]                       # 지수 옵션(OCC 루트 심볼)
-COT = [("NQ", "209742", "나스닥100 선물(미니)"), ("ES", "13874A", "S&P500 선물(미니)"), ("VIX", "1170E1", "VIX 선물")]
 SHORT_DAYS = 60
 REFRESH_H = 10
 
@@ -167,39 +165,15 @@ def options_summary(sym, spot, today):
     }
 
 
-# ───────── 선물 포지션 (CFTC) ─────────
-def cot_fetch():
-    codes = ",".join("'%s'" % c for _, c, _ in COT)
-    q = {"$where": f"cftc_contract_market_code in({codes})", "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": str(len(COT) * 80)}
-    rows = json.loads(get("https://publicreporting.cftc.gov/resource/gpe5-46if.json?" + urllib.parse.urlencode(q), "cftc"))
-    out = {}
-    for key, code, name in COT:
-        hist = []
-        for r in rows:
-            if r.get("cftc_contract_market_code") != code:
-                continue
-            g = lambda f: int(num(r.get(f)) or 0)
-            hist.append({"d": r["report_date_as_yyyy_mm_dd"][:10], "oi": g("open_interest_all"),
-                         "am": [g("asset_mgr_positions_long"), g("asset_mgr_positions_short")],
-                         "lev": [g("lev_money_positions_long"), g("lev_money_positions_short")],
-                         "dealer": [g("dealer_positions_long_all"), g("dealer_positions_short_all")],
-                         "other": [g("other_rept_positions_long"), g("other_rept_positions_short")],
-                         "small": [g("nonrept_positions_long_all"), g("nonrept_positions_short_all")]})
-        if hist:
-            out[key] = {"name": name, "hist": sorted(hist, key=lambda x: x["d"])}
-    return out
-
-
 # ───────── 추세추종(CTA)·헤지펀드 순포지션 (CFTC 실제 보고) ─────────
 # 금융선물은 TFF 보고의 '레버리지 펀드'(헤지펀드·CTA), 원자재는 세분류 보고의 '운용 자금(Managed Money, CTA 포함)',
-# 'nc' 는 구 양식의 '비상업(투기)'. CTA 만 따로 떼어 공개하는 자료는 없다.
+# CTA 만 따로 떼어 공개하는 자료는 없다.
 CFTC_SRC = {"lev": ("gpe5-46if", "lev_money_positions_long", "lev_money_positions_short"),
-            "mm": ("72hh-3qpy", "m_money_positions_long_all", "m_money_positions_short_all"),
-            "nc": ("6dca-aqww", "noncomm_positions_long_all", "noncomm_positions_short_all")}
+            "mm": ("72hh-3qpy", "m_money_positions_long_all", "m_money_positions_short_all")}
 CFTC_NET = [("ES", "13874+", "S&P500", "lev", "SPY"), ("NQ", "20974+", "나스닥100", "lev", "QQQ"), ("RTY", "239742", "러셀2000", "lev", "IWM"),
             ("TY", "043602", "미 국채 10년", "lev", "IEF"), ("US", "020601", "미 장기국채", "lev", "TLT"), ("DX", "098662", "달러지수", "lev", "DX-Y.NYB"),
             ("GC", "088691", "금", "mm", "GC=F"), ("CL", "067651", "원유(WTI)", "mm", "CL=F"), ("HG", "085692", "구리", "mm", "HG=F"),
-            ("ESNC", "13874+", "S&P500", "nc", "SPY"), ("NQNC", "20974+", "나스닥100", "nc", "QQQ")]
+            ("VIX", "1170E1", "VIX 선물", "lev", "^VIX")]
 
 
 def cftc_rows(kind, code, limit):
@@ -717,49 +691,6 @@ def main():
         dump(rel, cur)
         files.append(f"{safe(s)}.json")
 
-    ndx_ch = run("NDX 옵션 호가", lambda: option_chain("NDX", "index"))
-    spy_ch = chains.get("SPY") or run("SPY 옵션 호가", lambda: option_chain("SPY", "etf"))
-    spy = spy_ch["spot"] if spy_ch else last_close("SPY")
-    qqq = last_close("QQQ")
-    # SPX 는 SPY×10 근사(행사가 범위 필터용), NDX 는 호가표의 지수값(없으면 QQQ×약 41)
-    spots = {"SPX": spy * 10 if spy else None, "NDX": ndx_ch["spot"] if ndx_ch else (qqq * 41 if qqq else None), "VIX": last_close("^VIX")}
-    for s in INDEX_OPT:
-        rel = f"pos/IDX_{s}.json"
-        cur = site_or_local(rel, {"s": s, "t": 0})
-        o = run(f"{s} 지수 옵션", lambda: options_summary(s, spots[s], today))
-        oi = o.pop("_oi") if o else None
-        if o:
-            o["approxSpot"] = s == "SPX" or (s == "NDX" and not ndx_ch)
-            cur["opt"] = o
-            record_walls(cur, o, today)
-        ch = ndx_ch if s == "NDX" else spy_ch if s == "SPX" else None   # SPX 옵션 가격은 이 출처에 없어 SPY(ETF)의 비율로 대신한다
-        if ch:   # S&P500 은 SPY ETF 의 호가·미결제약정으로 대신한다(행사가는 SPY 가격)
-            use_oi = oi if s == "NDX" else ois.get("SPY")
-            fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, use_oi))
-            if usable_flow(fl, cur.get("flow")):
-                if s == "SPX":
-                    fl["proxy"] = "SPY"
-                cur["flow"] = fl
-                em = run(f"{s} 예상 범위", lambda: expected_move(ch))
-                if em:
-                    if s == "SPX":
-                        em["proxy"] = "SPY"
-                    cur["em"] = em
-        cur["s"], cur["t"] = s, int(time.time())
-        dump(rel, cur)
-        files.append(f"IDX_{s}.json")
-
-    for w in kr:
-        s = w["sym"]
-        rel = f"pos/{safe(s)}.json"
-        cur = site_or_local(rel, {"s": s, "t": 0})
-        r = run(f"{s} 투자자별 순매매", lambda: kr_trend(s, cur.get("kr", [])))
-        if r:
-            cur["kr"] = r
-        cur["s"], cur["t"] = s, int(time.time())
-        dump(rel, cur)
-        files.append(f"{safe(s)}.json")
-
     dump("pos/earnings.json", {"t": int(time.time()), "items": sorted(upcoming, key=lambda x: x["d"])})
     files.append("earnings.json")
 
@@ -770,11 +701,11 @@ def main():
     dump("pos/leverage.json", lev_prev)
     files.append("leverage.json")
 
-    cot_prev = site_or_local("pos/cot.json", {"t": 0, "markets": {}})
-    c = run("선물 포지션(CFTC)", cot_fetch)
+    cot_prev = site_or_local("pos/cot.json", {"t": 0, "net": {}})
     net = run("CTA·헤지펀드 순포지션(CFTC)", cftc_net)
-    if c or net:
-        cot_prev = {"t": int(time.time()), "markets": c or cot_prev.get("markets", {}), "net": {**cot_prev.get("net", {}), **(net or {})}}
+    if net:
+        cot_prev = {"t": int(time.time()), "net": {k: v for k, v in {**cot_prev.get("net", {}), **net}.items() if k in {m[0] for m in CFTC_NET}}}
+    cot_prev.pop("markets", None)
     dump("pos/cot.json", cot_prev)
     files.append("cot.json")
 

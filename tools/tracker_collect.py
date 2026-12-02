@@ -291,7 +291,17 @@ def positions(cik, acc, period):
             pc = ""
         p = pos.setdefault(cusip + pc, {"cusip": cusip, "name": _txt(it, "nameOfIssuer"), "putCall": pc, "value": 0.0, "shares": 0.0})
         p["value"] += float(_txt(it, "value") or 0) * mult; p["shares"] += float(_txt(it, "sshPrnamt") or 0)
-    return list(pos.values())
+    out = list(pos.values())
+    if mult == 1 and in_thousands(out):
+        for p in out:
+            p["value"] *= 1000
+    return out
+
+
+def in_thousands(pos):
+    """2023년부터 13F 금액은 달러 단위지만 일부 제출자는 여전히 천 달러로 적는다 → 주당 환산가의 중앙값이 1달러 미만이면 천 달러로 본다"""
+    px = sorted(p["value"] / p["shares"] for p in pos if p.get("shares") and p.get("value") and not p.get("putCall"))
+    return len(px) >= 3 and px[len(px) // 2] < 1.0
 
 
 def diff(cur, prev):
@@ -337,7 +347,7 @@ def poll_fund(fd, st, trades, cache, log):
     if not fl:
         return 0
     cur_f = fl[0]; acc = cur_f["accessionNumber"]
-    if st["f13seen"].get(fd["key"]) == acc and fd["key"] in st["f13"]:
+    if st["f13seen"].get(fd["key"]) == acc and fd["key"] in st["f13"] and not in_thousands(st["f13"][fd["key"]].get("top_holdings") or []):
         return 0
     cur_p = cur_f.get("reportDate") or cur_f["filingDate"]
     cur = positions(fd["cik"], acc, cur_p); prev, prev_acc = [], None
@@ -440,10 +450,6 @@ def main():
     status = {"updated": int(time.time()), "sec_ok_at": int(state.get("sec_ok_at", 0)), "sec": "skipped", "house": "skip", "fmp": "off", "new": 0, "notes": []}
     block_until = 0.0 if SEC_LOCAL else float(state.get("sec_block_until", 0))   # SEC 가 막으면 6시간 동안 요청 자체를 멈춰 제한이 풀리게 함(재시도 폭주 방지)
     sec_cooldown = time.time() < block_until or (bool(SITE) and not SEC_LOCAL and "state.json" in SITE_FAIL)   # 휴지 상태를 모르면 서버는 SEC 를 건드리지 않는다
-    try:
-        status["new"] += poll_house(trades, log); status["house"] = "ok"
-    except Exception as e:
-        status["house"] = "error"; status["notes"].append("하원 색인 실패: " + str(e)[:60])
     if FMP:
         try:
             status["new"] += poll_fmp(trades, log); status["fmp"] = "ok"
@@ -471,6 +477,8 @@ def main():
         status["sec"] = "blocked"; status["notes"].append("SEC 접근 제한(%s) — 6시간 쉬었다가 재시도, 이전 데이터 유지" % e)
     except Exception as e:
         status["sec"] = "error"; status["notes"].append("SEC 수집 오류: " + str(e)[:80])
+    for i in [i for i, t in trades.items() if t.get("source") == "ptr"]:   # 종목·금액이 없는 PTR 색인은 화면에서 없앴다
+        del trades[i]
     removed = dedupe_form4(trades)
     if removed:
         log("정정·중복 보고된 내부자 거래 %d건 제외" % removed)

@@ -1,6 +1,6 @@
 # 디벨롭 (puddle-trader) — Claude Code 작업 지침
 
-추세·가치 매매 관점을 숫자 규칙으로 만든 **모바일 우선 PWA**. **화면·문서에 특정 유튜브 채널명·영상은 넣지 않는다**(2026-11-26 사용자 요청). **앱 화면에는 ‘영상’·‘유튜브’ 같은 단어도 쓰지 않는다**(2026-12-02; 직접 적는 가격 기록은 ‘내 가격대 기록’). 탭은 오늘·종목·시장·거물·내 계좌 + ⚙설정(검증 요약 포함). 검증 탭·시장 국면·AI 해설(워커의 AI 주소 포함)·영상 분석은 삭제됨. 정적 사이트(GitHub Pages) + 자동 수집(GitHub Actions) + 실시간 시세 프록시(Cloudflare Worker). 서버·DB 없음. 사용자 개인 데이터(보유·현금·기록)는 **기기 안에만** 저장된다.
+추세·가치 매매 관점을 숫자 규칙으로 만든 **모바일 우선 PWA**. **화면·문서에 특정 유튜브 채널명·영상은 넣지 않는다**(2026-11-26 사용자 요청). **앱 화면에는 ‘영상’·‘유튜브’ 같은 단어도 쓰지 않는다**(2026-12-02; 직접 적는 가격 기록은 ‘내 가격대 기록’). 탭은 오늘·종목·시장·내 계좌 + ⚙설정(검증 요약 포함). 거물 탭은 삭제(2026-12-03)하고 내부자·13F·의원 거래는 종목 화면 카드로만 보여 준다. 화면 원칙: 같은 정보는 한 곳에만, 참고 카드는 접어 둔다(`foldCards`·`FOLD`). 검증 탭·시장 국면·AI 해설(워커의 AI 주소 포함)·영상 분석은 삭제됨. 정적 사이트(GitHub Pages) + 자동 수집(GitHub Actions) + 실시간 시세 프록시(Cloudflare Worker). 서버·DB 없음. 사용자 개인 데이터(보유·현금·기록)는 **기기 안에만** 저장된다.
 상세 인수인계 문서는 저장소 밖 `puddle-trader-handoff/` 에 있을 수 있다(없으면 이 파일과 README.md 를 기준으로 한다).
 
 ## 파일 지도
@@ -8,21 +8,21 @@
 |---|---|
 | `engine.js` | **공용 엔진**: 지표·신호·3관점 점수·차수·이벤트연구·시뮬레이션·자동 보정. 브라우저와 Web Worker 양쪽에서 실행. 라이브 추천과 백테스트가 같은 코드를 쓴다 |
 | `detail.js` | 카드 재배치 도우미(`reorderCards`), 지표 클릭 상세 시트(`data-dt` 키: px/mac/wk/dd/per/va/val/sv/kr/cot/fear/cnn 등), 종목 탭의 신호 근거·고점 대비 하락·투자지표 카드, 종목 검색 추가. `app.js` 보다 먼저 로드 |
-| `weekend.js` | 장외·주말 시장 카드(나스닥100·종합 지수 직전 종가). 선물·코인은 표시하지 않음. IG 'Weekend US Tech 100' 은 CFD 라 무료 시세가 없어 외부 링크로만 연결, 점수 미반영 |
-| `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 거래량·감마 추정·델타는 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정, S&P500 은 SPY 대용, 종목별 벽을 `wallLog` 에 누적), 옵션 미결제약정(OCC), 선물 롱·숏(CFTC 주간), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋; SPX 는 SPY 대용, VIX 없음)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 레버리지 ETF 거래대금·FINRA 신용융자도 수집(`data/pos/leverage.json`). 서버는 미국 장 마감 뒤(22:30 UTC) 하루 1회, 호가가 빈 시간의 값은 버리고 이전 값 유지(`usable_flow`), 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
-| `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭, 이중 바닥·천장, 헤드앤숄더, 주봉 장기선), 이동평균·볼린저·RSI·MACD·CCI·MFI·TSI·크로스, CTA 추정 모형(`TA.cta`)과 그 과거 확인. 화면의 확대·이동·직접 선 긋기(`S.draws`)는 `app.js`. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
-| `tools/cot_check.py`, `data/cot_check.json` | CFTC 순포지션(CTA·헤지펀드)의 과거 확인(크게 늘거나 준 주 뒤 13주 가격, 발표 뒤 첫 월요일부터)과 가격 모형(`TA.cta`)·실제 포지션 주간 변화의 상관(주가지수·국채는 0 근처 또는 음수 → 모형은 접힌 참고용). 화면의 ‘CTA·헤지펀드 순포지션’은 `pos/cot.json` 의 `net`(금융선물 TFF ‘레버리지 펀드’, 원자재 세분류 ‘운용 자금’, 구 양식 ‘비상업’)이며 `position_collect.cftc_net` 이 수집. 방향 신호로 확인되지 않아 점수 미반영 |
-| `tools/cta_check.js`, `lev_check.py` | 연구용 → `data/cta_check.json`(CTA 모형과 추세추종 ETF 의 상관, 주간 0.2~0.5), `data/lev_check.json`(레버리지 쏠림·신용융자 뒤 수익: 방향 신호로 확인 안 됨) |
+| `weekend.js` | 공용 도우미만(최대·최소, 미국 휴장일 표, 작은 추세선). 장외·주말 시장 카드는 삭제됨 |
+| `positions.js`, `tools/position_collect.py` | 포지션·수급 화면/수집: 옵션 행사가별 막대 그래프(미결제약정 OCC · 감마 추정은 Nasdaq 호가표 1회 요청, 감마의 콜+/풋− 부호는 가정, 종목별 벽을 `wallLog` 에 누적), CTA·헤지펀드 선물 순포지션(CFTC 주간, `pos/cot.json` 의 `net`), 공매도(FINRA·Nasdaq), 기관 보유(Nasdaq), 한국 투자자별 순매매(네이버), 만기별 예상 범위(Nasdaq 등가격 콜+풋)·실적 발표일(일정 3주 조회, 없으면 간격 추정)과 과거 반응. 레버리지 ETF 거래대금·FINRA 신용융자도 수집(`data/pos/leverage.json`). 서버는 미국 장 마감 뒤(22:30 UTC) 하루 1회, 호가가 빈 시간의 값은 버리고 이전 값 유지(`usable_flow`), 403/429 는 출처별 12시간 휴지(CBOE 는 Cloudflare 차단이라 쓰지 않음). 점수 미반영 |
+| `ta.js`, `tools/ta_check.js`, `data/ta_check.json` | 차트 선 긋기 규칙(스윙 고점·저점, 추세선, 지지·저항, 갭, 이중 바닥·천장, 헤드앤숄더, 주봉 장기선), 이동평균·볼린저·RSI·MACD·CCI·MFI·TSI·크로스, 화면의 확대·이동·직접 선 긋기(`S.draws`)는 `app.js`. 화면과 검증이 같은 코드. 규칙을 바꾸면 `TA.VERSION` 을 올리고 `node tools/ta_check.js` 를 다시 실행. 과거 확인에서 뚜렷한 우위가 없어 점수에 넣지 않는다 |
+| `tools/cot_check.py`, `data/cot_check.json` | CFTC 순포지션의 과거 확인(크게 늘거나 준 주 뒤 13주 가격, 발표 뒤 첫 월요일부터). 화면의 ‘CTA·헤지펀드 순포지션’은 금융선물·VIX TFF ‘레버리지 펀드’, 원자재 세분류 ‘운용 자금’. 방향 신호로 확인되지 않아 점수 미반영. 가격으로 만든 CTA 모형·구 양식 ‘비상업’·선물 롱숏 카드·지수 옵션은 삭제됨 |
+| `tools/lev_check.py` | 연구용 → `data/lev_check.json`(레버리지 쏠림·신용융자 뒤 수익: 방향 신호로 확인 안 됨) |
 | `tools/carry.py` | 모든 배포 실행의 첫 단계: 직전 배포본의 수집 자료를 이어받는다(수집을 건너뛰는 실행이 옛 저장소 파일로 되돌리던 문제의 방지). 파일을 못 읽으면 4번 시도하고, 그래도 옛 저장소 파일로 되돌아갈 상황이면 **배포를 중단**한다(2026-12-02 SOXL 옵션 자료가 며칠 전 것으로 되돌아간 사고) |
 | `tools/wall_check.py`, `data/wall_check.json` | 옵션 벽·맥스페인의 과거 확인(SPY·QQQ 2008~2025, 같은 거리의 아무 선과 비교). 결과: 막거나 받치거나 끌어당기는 효과 없음. 원자료(약 1GB, GitHub lambdaclass/options_portfolio_backtester data-v1, 원출처 불명)는 저장소에 넣지 않으며 받기 전에 사용자 허락. 실행에는 pyarrow·numpy |
 | `tools/selfcheck.py`, `selfcheck_js.js`, `data/check/*.json` | 자체 검증: 계산·미래 참조 검사(실패 시 배포 중단), 다른 출처와 종가 대조 등 자료 검사(이틀 연속 문제면 실행 실패 메일), 앱이 낸 값(예상 범위·신호·벽·실적 추정일)의 실제 적중 기록. 매일 06시(UTC)·수동·push 때 전체, 그 밖에는 `--carry`. 기록은 배포본에 이어 쓰고 PC 예약 작업이 저장소에도 보관 |
 | `tools/em_check.py`, `signal_study.js` | 연구용(결과만 `data/em_check.json`, `signal_study.json`): 예상 범위 적중률·감마 오차(과거 옵션 자료 필요), 매수 신호 개선 후보의 표본 외 시험. 신호는 확인 구간에서 확실히 나을 때만 바꾼다 |
 | `bt-worker.js` | 백그라운드 검증·자동 보정(기준선 비교, 표본 외, 중립 ETF) |
-| `app.js`, `styles.css`, `index.html`, `sw.js`, `manifest.webmanifest`, `guide.html` | 모바일 우선 UI(오늘·종목·시장·거물·내 계좌, 헤더의 ⚙설정), 서비스 워커, 사용 설명서 |
+| `app.js`, `styles.css`, `index.html`, `sw.js`, `manifest.webmanifest`, `guide.html` | 모바일 우선 UI(오늘·종목·시장·내 계좌, 헤더의 ⚙설정), 서비스 워커, 사용 설명서 |
 | `worker/proxy.js`, `worker/wrangler.toml` | Cloudflare Worker: `/api/batch`(실시간 시세), `/api/chart`, `/api/search`(종목 검색: 한글은 네이버 자동완성, 그 밖은 야후), `/api/fund`(재무 원자료). 비밀 키 없음. 앱 주소·localhost Origin 만 응답 + 접속 IP 당 1분 200회 제한(`ratelimits`) |
-| `tools/update_data.py` | 야후 시세·재무 → `data/px/*.json`, `fund.json`, `manifest.json` |
+| `tools/update_data.py` | 야후 시세·재무 → `data/px/*.json`, `fund.json`, `manifest.json`. 평균 주식 수가 없는 한국 종목은 가장 최근 결산일 보통주 수를 모든 해에 쓴다 |
 | `tools/sec_check.py`, `sec_local.py`(+`.bat`) | SEC 는 GitHub 서버 IP 를 막지만 사용자 PC 는 열림 → PC 에서 수집해 `data/tracker` 를 커밋·푸시. `tracker_collect.py` 가 사이트+저장소 데이터를 합쳐 서버 실행이 PC 수집분을 지우지 않는다. 연락처는 사용자 PC 환경변수 `SEC_USER_AGENT` 에만 둔다 |
-| `tools/tracker_collect.py` | SEC Form4·13F·하원 PTR·FMP 의원 거래 → `data/tracker/*.json`. 정정(4/A)·공동 보고로 겹친 내부자 거래는 `dedupe_form4` 가 나중 공시만 남긴다 |
+| `tools/tracker_collect.py` | SEC Form4·13F·FMP 의원 거래 → `data/tracker/*.json`. 13F 를 천 달러로 적는 제출자는 `in_thousands` 로 보정. 하원 PTR 색인은 받지 않는다(종목·금액이 없음). 정정(4/A)·공동 보고로 겹친 내부자 거래는 `dedupe_form4` 가 나중 공시만 남긴다 |
 | `tools/macro_collect.py`, `calendar_collect.py` | 재무부·FRED 거시, 연준·BLS 공식 일정. 재무부는 `daily-treasury-rate-archives/par-yield-curve-rates-{연도}.csv`(2026-12 주소 변경, 공식 화면이 쓰는 파일) |
 | `tools/privacy_check.py` | 배포 전 이메일·키·경로 검사(실패 시 배포 중단) |
 | `.github/workflows/update-data.yml` | 5분(시세)·30분(거물/일정/거시/포지션)·일 1회 전체 수집 후 Pages 배포 |

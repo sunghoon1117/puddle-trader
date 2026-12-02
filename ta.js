@@ -78,18 +78,6 @@
     return { weeks: n - from + 1, down: make(TA.trendline(w, pv.hi, n, atr, -1, opt), -1), up: make(TA.trendline(w, pv.lo, n, atr, 1, opt), 1) };
   };
 
-  /* ── CTA(추세추종 펀드) 순포지션 추정 모형 — 실제 보유가 아니라 가격으로 계산한 추정치.
-     신호 = 20·60·120·250일 수익률 부호의 평균, 크기 = 연 15% ÷ 최근 60일 변동성(최대 3배) ── */
-  TA.CTA_H = [20, 60, 120, 250];
-  TA.cta = function (c) {
-    const n = c.length, pos = new Array(n).fill(null), sig = pos.slice();
-    for (let i = 250; i < n; i++) {
-      let s = 0; for (const h of TA.CTA_H) s += Math.sign(c[i] - c[i - h]); s /= TA.CTA_H.length;
-      let m = 0, q = 0; for (let k = i - 59; k <= i; k++) { const r = c[k] / c[k - 1] - 1; m += r; q += r * r; } const vol = Math.sqrt(Math.max(0, q / 60 - (m / 60) ** 2) * 252);
-      sig[i] = s; pos[i] = vol > 0 ? s * Math.min(0.15 / vol, 3) : 0;
-    }
-    return { pos, sig };
-  };
 
   // 스윙 고점·저점: 앞뒤 K 봉 안에서 가장 높은(낮은) 봉. 같은 값이 이어지면 첫 봉만.
   TA.pivots = function (b, from, end, K = TA.K) {
