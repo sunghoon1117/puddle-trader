@@ -142,7 +142,7 @@ async function refresh(manual) {
   recompute(); softRender(); maybeBacktest();
 }
 // 입력 중이거나 모달이 열려 있으면 화면을 통째로 다시 그리지 않아(입력 손실 방지) 상태 표시만 갱신
-function softRender() { const a = document.activeElement, typing = a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) && a.id !== 'kq'; if (typing || !$('#modal').hidden || (view === 'stock' && PTRS.size) || SORT) { renderFresh(); return; } render(); }   // 차트를 끄는 중에는 다시 그리지 않는다
+function softRender() { const a = document.activeElement, typing = a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) && a.id !== 'kq'; if (typing || !$('#modal').hidden || (view === 'stock' && (PTRS.size || PINCH)) || SORT) { renderFresh(); return; } render(); }   // 차트를 끄는 중에는 다시 그리지 않는다
 function setStatus(t) { $('#status').textContent = t || ''; }
 let tickN = 0;
 function tick() {   // 1분마다 가벼운 확인(manifest) — 앱을 켜 두거나 화면을 다시 볼 때 자동으로 최신화
@@ -563,6 +563,21 @@ const rel2 = (x, base) => F.pct(x / base - 1);
 let VP = { sym: null, take: 126, back: 0 }, DRAW = null, PEND = null, CHART = null, paintQ = 0;
 const PTRS = new Map(), RANGE_N = { '3M': 63, '6M': 126, '1Y': 252, '2Y': 504, '5Y': 1260, '10Y': 2520 };
 for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, e => PTRS.delete(e.pointerId));
+// 두 손가락 확대는 터치 이벤트로 직접 처리한다. 아이폰은 CSS touch-action 만으로는 화면 전체 확대를 막지 못해, 여기서 기본 동작을 취소해야 한다.
+// 한 손가락만 차트에 있어도(다른 손가락이 차트 밖으로 벗어나도) 차트 확대로 본다
+let PINCH = null;
+const onChart = e => { const cv = $('#cv'); return cv && CHART && cv._geo && [...e.touches].some(t => t.target === cv) ? cv : null; };
+function chartPinch(e) {
+  if (e.touches.length < 2) { PINCH = null; return; }
+  const cv = onChart(e); if (!cv) return; if (e.cancelable) e.preventDefault();
+  const [p, q] = e.touches, G = cv._geo, d = Math.max(10, Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY)), x = (p.clientX + q.clientX) / 2 - cv.getBoundingClientRect().left;
+  if (!PINCH) { PINCH = { d, take: VP.take, bar: G.s0 + (x - G.pl) / G.slot - .5 }; return; }
+  const n = CHART.b.c.length, take = clamp(PINCH.take * PINCH.d / d, Math.min(20, n), n), slot = (G.W - G.pl - G.pr) / take, s0 = PINCH.bar + .5 - (x - G.pl) / slot;
+  hover = null; setView(take, s0 + take - 1);
+}
+for (const ev of ['touchstart', 'touchmove']) document.addEventListener(ev, chartPinch, { passive: false });
+for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, e => { if (e.touches.length < 2) PINCH = null; });
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => { if (PINCH || e.target?.id === 'cv') e.preventDefault(); }, { passive: false });   // 아이폰의 확대 몸짓
 const drawHint = () => VP.take > 600 && !DRAW ? '긴 기간에서는 이동평균·장기선·큰 교차만 표시합니다 · 옆으로 끌어 이동' : DRAW === 'h' ? '선을 둘 가격을 한 번 누르세요(고가·저가 근처는 자동으로 맞춥니다)' : DRAW === 'line' ? (PEND ? '두 번째 점을 누르세요' : '첫 번째 점을 누르세요(고가·저가 근처는 자동으로 맞춥니다)') : '옆으로 끌면 날짜 이동 · 두 손가락(마우스 휠)으로 확대 · 누르면 그날 값';
 function setView(take, end) {
   if (!CHART) return; const n = CHART.b.c.length; VP.take = Math.round(clamp(take, Math.min(20, n), n)); VP.back = end == null ? 0 : clamp(n - 1 - Math.round(end), 0, n - VP.take);
@@ -580,8 +595,7 @@ function chartButton(kind, v) {
 function drawChart(sym, b, A, ev) {
   const cv = $('#cv'); if (!cv || !b) return; CHART = { sym, b, A, ev }; PTRS.clear(); paintChart();
   const at = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }, g = () => cv._geo;
-  let drag = null, pinch = null;
-  const two = () => { const [p, q] = [...PTRS.values()]; return { d: Math.max(10, Math.hypot(p.x - q.x, p.y - q.y)), x: (p.x + q.x) / 2 }; };
+  let drag = null;
   const showBar = i => {
     hover = i; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i), I = indicators(b), n1 = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
     const sub = SUB === 'rs' ? (() => { const q = rsLine(sym, b, g().s0, g().end); return q && q.v[i] != null ? ' · ' + q.n + ' ' + q.v[i].toFixed(1) : ''; })() : SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : '';
@@ -600,31 +614,28 @@ function drawChart(sym, b, A, ev) {
   cv.onpointerdown = e => {
     try { cv.setPointerCapture(e.pointerId); } catch (x) { }
     PTRS.set(e.pointerId, at(e));
-    if (PTRS.size === 1) drag = { ...at(e), end: g().end, moved: false };
-    else if (PTRS.size === 2) { const t = two(); pinch = { ...t, take: VP.take, bar: g().s0 + (t.x - g().pl) / g().slot - .5 }; drag = null; }
+    drag = PTRS.size === 1 ? { ...at(e), end: g().end, moved: false } : null;   // 두 손가락은 위의 chartPinch 가 맡는다
   };
   cv.onpointermove = e => {
     const p = at(e);
     if (!PTRS.has(e.pointerId)) { if (e.pointerType === 'mouse' && !DRAW) showBar(g().idx(p.x)); return; }
     PTRS.set(e.pointerId, p);
-    if (PTRS.size >= 2 && pinch) { const t = two(), n = b.c.length, take = clamp(pinch.take * pinch.d / t.d, 20, n), G = g(), slot = (G.W - G.pl - G.pr) / take, s0 = pinch.bar + .5 - (t.x - G.pl) / slot; hover = null; setView(take, s0 + take - 1); return; }
-    if (!drag) return; const dx = p.x - drag.x;
+    if (PINCH || PTRS.size >= 2 || !drag) return; const dx = p.x - drag.x;
     if (!drag.moved && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(p.y - drag.y)) drag.moved = true;
     if (drag.moved) { hover = null; setView(VP.take, drag.end - dx / g().slot); }
   };
   cv.onpointerup = e => {
     const p = at(e), was = PTRS.size; PTRS.delete(e.pointerId);
     if (was === 1 && drag && !drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) < 8) tap(p);
-    if (PTRS.size === 1) { pinch = null; drag = { ...[...PTRS.values()][0], end: g().end, moved: true }; } else if (!PTRS.size) { drag = null; pinch = null; }
+    drag = PTRS.size === 1 ? { ...[...PTRS.values()][0], end: g().end, moved: true } : null;   // 확대 뒤 남은 손가락은 이동만(값 선택 아님)
   };
-  cv.onpointercancel = e => { PTRS.delete(e.pointerId); drag = null; pinch = null; };
+  cv.onpointercancel = e => { PTRS.delete(e.pointerId); drag = null; };
   cv.addEventListener('wheel', e => {
     e.preventDefault(); const G = g(), n = b.c.length; hover = null;
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return setView(VP.take, G.end + e.deltaX / G.slot);
     const take = clamp(VP.take * (e.deltaY > 0 ? 1.15 : 1 / 1.15), 20, n), x = at(e).x, bar = G.s0 + (x - G.pl) / G.slot - .5, slot = (G.W - G.pl - G.pr) / take; setView(take, bar + .5 - (x - G.pl) / slot + take - 1);
   }, { passive: false });
   cv.addEventListener('dblclick', () => { if (!DRAW) chartButton('chz', 'now'); });
-  cv.addEventListener('gesturestart', e => e.preventDefault());   // iOS: 차트 위 두 손가락은 화면 확대가 아니라 차트 확대
 }
 function paintChart() {
   const cv = $('#cv'); if (!cv || !CHART) return; const { sym, b, A, ev } = CHART, dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
@@ -1142,7 +1153,7 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickN = 0; tick(); checkUpdate(); } });
 window.addEventListener('online', () => refresh(false)); window.addEventListener('focus', () => { if (freshness().k !== 'ok') refreshLight(); });
 // 당겨서 새로고침(모바일)
-(() => { let y0 = null, d = 0; const ptr = $('#ptr'); addEventListener('touchstart', e => { y0 = scrollY <= 0 && $('#modal').hidden && !e.target.closest('canvas,input,textarea,select,[data-drag]') ? e.touches[0].clientY : null; d = 0; }, { passive: true }); addEventListener('touchmove', e => { if (y0 == null) return; d = e.touches[0].clientY - y0; ptr.classList.toggle('on', d > 60); ptr.textContent = d > 110 ? '↑ 놓으면 새로고침' : '↓ 당겨서 새로고침'; }, { passive: true }); addEventListener('touchend', () => { if (y0 != null && d > 110) refresh(true); ptr.classList.remove('on'); y0 = null; }); })();
+(() => { let y0 = null, d = 0; const ptr = $('#ptr'); addEventListener('touchstart', e => { y0 = e.touches.length === 1 && scrollY <= 0 && $('#modal').hidden && !e.target.closest('canvas,input,textarea,select,[data-drag]') ? e.touches[0].clientY : null; d = 0; }, { passive: true }); addEventListener('touchmove', e => { if (y0 != null && e.touches.length > 1) { y0 = null; ptr.classList.remove('on'); } if (y0 == null) return; d = e.touches[0].clientY - y0; ptr.classList.toggle('on', d > 60); ptr.textContent = d > 110 ? '↑ 놓으면 새로고침' : '↓ 당겨서 새로고침'; }, { passive: true }); addEventListener('touchend', () => { if (y0 != null && d > 110) refresh(true); ptr.classList.remove('on'); y0 = null; }); })();
 
 /* ───────── 시작 ───────── */
 (async function init() {
