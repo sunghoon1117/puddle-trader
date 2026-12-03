@@ -142,7 +142,7 @@ async function refresh(manual) {
   recompute(); softRender(); maybeBacktest();
 }
 // 입력 중이거나 모달이 열려 있으면 화면을 통째로 다시 그리지 않아(입력 손실 방지) 상태 표시만 갱신
-function softRender() { const a = document.activeElement, typing = a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) && a.id !== 'kq'; if (typing || !$('#modal').hidden || (view === 'stock' && PTRS.size)) { renderFresh(); return; } render(); }   // 차트를 끄는 중에는 다시 그리지 않는다
+function softRender() { const a = document.activeElement, typing = a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) && a.id !== 'kq'; if (typing || !$('#modal').hidden || (view === 'stock' && PTRS.size) || SORT) { renderFresh(); return; } render(); }   // 차트를 끄는 중에는 다시 그리지 않는다
 function setStatus(t) { $('#status').textContent = t || ''; }
 let tickN = 0;
 function tick() {   // 1분마다 가벼운 확인(manifest) — 앱을 켜 두거나 화면을 다시 볼 때 자동으로 최신화
@@ -358,17 +358,56 @@ function removeWatch(sym) {
   if (!confirm(dispName(w) + ' 을(를) 관심종목에서 삭제할까요?' + (held ? ' (내 계좌의 보유 기록은 남아 있고 시세는 계속 받습니다.)' : ''))) return;
   S.watch = S.watch.filter(x => x.sym !== sym); delete LIVE[sym]; delete FEAT[sym]; if (curSym === sym) curSym = null; if (!S.watch.length) watchEdit = false; save(); recompute(); render();
 }
-// 관심종목 편집: 순서 바꾸기(맨 위·위·아래·맨 아래)와 삭제. 순서는 S.watch 의 순서 그대로 저장·백업된다
+// 관심종목 편집: 순서 바꾸기(끌기 또는 ▲▼)와 삭제. 순서는 S.watch 의 순서 그대로 저장·백업된다
 function watchEditor() {
   const n = S.watch.length, mv = (w, to, label, text, off) => `<button class="btn sm" data-mv="${esc(w.sym)}|${to}" aria-label="${esc(dispName(w))} ${label}"${off ? ' disabled' : ''}>${text}</button>`;
-  return `<div class="card full"><h2>관심종목 순서·삭제 <button class="btn sm pri" id="editWatch">완료</button></h2><p class="small muted" style="margin:0 0 6px">여기 순서가 종목 버튼과 목록의 순서가 됩니다. 삭제해도 내 계좌의 보유 기록은 남습니다.</p><ol class="wl">${S.watch.map((w, i) => `<li><span class="wl-n"><b>${esc(dispName(w))}</b>${w.name ? ` <span class="small muted">${esc(w.sym)}</span>` : ''}</span><span class="wl-b">${mv(w, 'top', '맨 위로', '⤒', !i)}${mv(w, 'up', '위로', '▲', !i)}${mv(w, 'down', '아래로', '▼', i === n - 1)}${mv(w, 'end', '맨 아래로', '⤓', i === n - 1)}<button class="btn sm danger" data-delsym="${esc(w.sym)}" aria-label="${esc(dispName(w))} 삭제">✕</button></span></li>`).join('')}</ol></div>`;
+  return `<div class="card full"><h2>관심종목 순서·삭제 <button class="btn sm pri" id="editWatch">완료</button></h2><p class="small muted" style="margin:0 0 6px">≡ 을 잡고 끌어 옮깁니다. 여기 순서가 종목 버튼과 목록의 순서가 됩니다. 삭제해도 내 계좌의 보유 기록은 남습니다.</p><ol class="wl">${S.watch.map((w, i) => `<li data-drag="${esc(w.sym)}"><span class="wl-h" aria-hidden="true">≡</span><span class="wl-n"><b>${esc(dispName(w))}</b>${w.name ? ` <span class="small muted">${esc(w.sym)}</span>` : ''}</span><span class="wl-b">${mv(w, 'up', '위로', '▲', !i)}${mv(w, 'down', '아래로', '▼', i === n - 1)}<button class="btn sm danger" data-delsym="${esc(w.sym)}" aria-label="${esc(dispName(w))} 삭제">✕</button></span></li>`).join('')}</ol></div>`;
 }
 function moveWatch(sym, to) {
   const i = S.watch.findIndex(w => w.sym === sym); if (i < 0) return;
-  const j = clamp(to === 'top' ? 0 : to === 'end' ? S.watch.length - 1 : to === 'up' ? i - 1 : i + 1, 0, S.watch.length - 1); if (i === j) return;
+  const j = clamp(to === 'up' ? i - 1 : i + 1, 0, S.watch.length - 1); if (i === j) return;
   S.watch.splice(j, 0, S.watch.splice(i, 1)[0]); save(); render();
   const same = document.querySelector(`[data-mv="${CSS.escape(sym + '|' + to)}"]:not(:disabled)`) || document.querySelector(`[data-mv^="${CSS.escape(sym + '|')}"]:not(:disabled)`); if (same) same.focus({ preventScroll: true });   // 같은 버튼을 이어서 누를 수 있게
 }
+// 끌어서 순서 바꾸기(편집 목록과 종목 버튼 줄). 마우스는 바로 끌고, 손가락은 ≡ 손잡이면 바로, 그 밖은 길게 누른 뒤 끈다(짧게 밀면 평소처럼 스크롤)
+let SORT = null, sortedAt = 0;
+function sortDown(e) {
+  if (SORT || e.button > 0) return; const item = e.target.closest?.('[data-drag]'); if (!item || e.target.closest('[data-mv],[data-delsym]')) return;
+  const handle = !!e.target.closest('.wl-h'), r = item.getBoundingClientRect();
+  SORT = { item, box: item.parentElement, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, gx: e.clientX - r.left, gy: e.clientY - r.top, on: false, wait: e.pointerType !== 'mouse' && !handle };
+  SORT.hor = SORT.box.classList.contains('chips');
+  if (SORT.wait) SORT.timer = setTimeout(sortLift, 350); else if (handle) sortLift();
+}
+function sortLift() { if (!SORT || !SORT.item.isConnected) return sortEnd(false); SORT.on = true; SORT.item.classList.add('dragging'); document.documentElement.classList.add('sorting'); try { navigator.vibrate?.(10); } catch (e) { } sortPlace(); sortScroll(); }
+function sortPlace() {   // 지나친 이웃을 반대편으로 옮기고(끄는 항목은 DOM 에서 떼지 않는다), 끄는 항목은 손가락을 따라가게 한다
+  const s = SORT, past = (n, dir) => { if (!n || !n.dataset.drag) return false; const r = n.getBoundingClientRect(), c = s.hor ? r.left + r.width / 2 : r.top + r.height / 2; return dir * ((s.hor ? s.x : s.y) - c) > 0; };
+  let n; while (past(n = s.item.nextElementSibling, 1)) s.box.insertBefore(n, s.item); while (past(n = s.item.previousElementSibling, -1)) s.box.insertBefore(n, s.item.nextSibling);
+  s.item.style.transform = ''; const r = s.item.getBoundingClientRect(); s.item.style.transform = s.hor ? `translateX(${s.x - s.gx - r.left}px)` : `translateY(${s.y - s.gy - r.top}px)`;
+}
+function sortScroll() {   // 가장자리에 가까이 가면 목록(세로) · 버튼 줄(가로)이 따라 움직인다
+  const s = SORT; if (!s || !s.on) return; if (!s.item.isConnected) return sortEnd(false);
+  if (s.hor) { const r = s.box.getBoundingClientRect(), v = s.x < r.left + 44 ? -7 : s.x > r.right - 44 ? 7 : 0; if (v) { const was = s.box.scrollLeft; s.box.scrollLeft += v; if (s.box.scrollLeft !== was) sortPlace(); } }
+  else { const v = s.y < 100 ? -9 : s.y > innerHeight - 120 ? 9 : 0; if (v) { const was = scrollY; scrollBy(0, v); if (scrollY !== was) sortPlace(); } }
+  s.raf = requestAnimationFrame(sortScroll);
+}
+function sortMove(e) {
+  const s = SORT; if (!s || e.pointerId !== s.id) return; s.x = e.clientX; s.y = e.clientY;
+  if (!s.on) { const d = Math.hypot(s.x - s.x0, s.y - s.y0); if (s.wait) { if (d > 9) sortEnd(false); } else if (d > 6) sortLift(); return; }
+  if (!s.item.isConnected) return sortEnd(false); sortPlace();
+}
+function sortEnd(keep) {
+  const s = SORT; if (!s) return; SORT = null; clearTimeout(s.timer); cancelAnimationFrame(s.raf); if (!s.on) return;
+  s.item.classList.remove('dragging'); s.item.style.transform = ''; document.documentElement.classList.remove('sorting'); sortedAt = Date.now();
+  if (keep && s.item.isConnected) { const order = [...s.box.querySelectorAll('[data-drag]')].map(x => x.dataset.drag), at = w => { const i = order.indexOf(w.sym); return i < 0 ? order.length : i; }; S.watch.sort((a, b) => at(a) - at(b)); save(); }
+  const left = s.box.scrollLeft; render(); const row = s.hor && document.querySelector('#v-stock > .chips'); if (row) row.scrollLeft = left;
+}
+document.addEventListener('pointerdown', sortDown);
+document.addEventListener('pointermove', sortMove);
+document.addEventListener('pointerup', e => { if (SORT && e.pointerId === SORT.id) sortEnd(true); });
+document.addEventListener('pointercancel', e => { if (SORT && e.pointerId === SORT.id) sortEnd(false); });
+document.addEventListener('touchmove', e => { if (SORT?.on) e.preventDefault(); }, { passive: false });   // 끄는 동안 화면이 같이 밀리지 않게
+document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-drag]')) e.preventDefault(); });
+window.addEventListener('click', e => { if (Date.now() - sortedAt < 350) { e.preventDefault(); e.stopPropagation(); } }, true);   // 끌고 놓은 직후의 클릭(종목 선택)은 무시
 // 종목 화면의 참고 카드는 접어 두고 눌러서 편다(제목 줄에 요약). 편 상태는 다시 그려도 유지
 const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·기관'];
 const OPENED = new Set();
@@ -384,7 +423,7 @@ document.addEventListener('toggle', e => { const d = e.target; if (d.tagName !==
 function vStock() {
   if (!curSym || !S.watch.find(w => w.sym === curSym)) curSym = S.watch[0]?.sym; const w = S.watch.find(x => x.sym === curSym), L = S.settings.lens, el = $('#v-stock');
   if (watchEdit && w) { el.innerHTML = watchEditor(); return; }
-  let h = `<div class="chips" style="margin-bottom:10px">${S.watch.map(x => `<button class="chip" data-sym="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button>`).join('')}<button class="chip" id="addSym">＋ 추가</button><button class="chip" id="editWatch">순서·삭제</button></div>`;
+  let h = `<div class="chips" style="margin-bottom:10px">${S.watch.map(x => `<button class="chip" data-sym="${esc(x.sym)}" data-drag="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button>`).join('')}<button class="chip" id="addSym">＋ 추가</button><button class="chip" id="editWatch">순서·삭제</button></div>`;
   if (!w) { el.innerHTML = h + '<div class="empty">종목을 추가하세요.</div>'; return; }
   const lv = LIVE[w.sym], ent = FEAT[w.sym];
   if (!lv) { el.innerHTML = h + `<div class="card"><h2>${esc(w.sym)} 시세 없음</h2><p class="muted">아직 데이터를 받지 못했습니다(신규 종목은 전체 이력 수집에 몇 초 걸립니다).</p><div class="row"><button class="btn pri" id="fetchOne">이 종목 시세 받기</button><button class="btn danger" id="delSym">삭제</button></div><label class="f" style="margin-top:12px">CSV 붙여넣기(날짜,종가)<textarea id="csvIn"></textarea></label><button class="btn" id="csvGo" style="margin-top:8px">CSV 적용</button></div>`; return; }
@@ -985,6 +1024,7 @@ function vSet() {
 /* ───────── 렌더·이벤트 ───────── */
 function applyTheme() { const t = S.settings.theme; t === 'auto' ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', t); $$('meta[name=theme-color]').forEach(m => { const dark = t === 'auto' ? /dark/.test(m.media) : t === 'dark'; m.content = dark ? '#0a0f1d' : '#f3f5f9'; }); }
 function render() {
+  if (SORT?.on) return;   // 끄는 중에는 다시 그리지 않는다(놓을 때 다시 그림)
   const nav = navHTML(); $('#botNav').innerHTML = nav; $('#sideNav').innerHTML = nav; renderFresh();
   $$('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + view)); $('#pageTitle').textContent = VIEWS.find(v => v[0] === view)[2];
   ({ today: vToday, stock: vStock, market: vMarket, acct: vAcct, set: vSet })[view]();
@@ -1069,7 +1109,7 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickN = 0; tick(); checkUpdate(); } });
 window.addEventListener('online', () => refresh(false)); window.addEventListener('focus', () => { if (freshness().k !== 'ok') refreshLight(); });
 // 당겨서 새로고침(모바일)
-(() => { let y0 = null, d = 0; const ptr = $('#ptr'); addEventListener('touchstart', e => { y0 = scrollY <= 0 && $('#modal').hidden && !e.target.closest('canvas,input,textarea,select') ? e.touches[0].clientY : null; d = 0; }, { passive: true }); addEventListener('touchmove', e => { if (y0 == null) return; d = e.touches[0].clientY - y0; ptr.classList.toggle('on', d > 60); ptr.textContent = d > 110 ? '↑ 놓으면 새로고침' : '↓ 당겨서 새로고침'; }, { passive: true }); addEventListener('touchend', () => { if (y0 != null && d > 110) refresh(true); ptr.classList.remove('on'); y0 = null; }); })();
+(() => { let y0 = null, d = 0; const ptr = $('#ptr'); addEventListener('touchstart', e => { y0 = scrollY <= 0 && $('#modal').hidden && !e.target.closest('canvas,input,textarea,select,[data-drag]') ? e.touches[0].clientY : null; d = 0; }, { passive: true }); addEventListener('touchmove', e => { if (y0 == null) return; d = e.touches[0].clientY - y0; ptr.classList.toggle('on', d > 60); ptr.textContent = d > 110 ? '↑ 놓으면 새로고침' : '↓ 당겨서 새로고침'; }, { passive: true }); addEventListener('touchend', () => { if (y0 != null && d > 110) refresh(true); ptr.classList.remove('on'); y0 = null; }); })();
 
 /* ───────── 시작 ───────── */
 (async function init() {
