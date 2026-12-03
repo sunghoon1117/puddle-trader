@@ -127,7 +127,7 @@ label.f{display:grid;gap:5px;font-size:.8rem;font-weight:600;color:var(--mut)}
 .act .t{font-weight:800;font-size:1.03rem;overflow-wrap:anywhere}
 .act-h .t{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .act-p{flex:none;text-align:right;font-weight:750;white-space:nowrap;line-height:1.35}.act-p .chg{display:block;font-size:.8rem;font-weight:700}
-.act-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:-10px 0 3px;padding-right:62px}.act-tags .pill.mut{background:var(--card)}
+.act-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:-10px 0 3px;padding-right:50px}.act-tags .pill.mut{background:var(--card)}
 .act .s{display:block;font-size:.84rem;line-height:1.45;color:var(--mut)}
 .ring{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:1.04rem;background:conic-gradient(var(--rc,var(--acc)) calc(var(--p)*1%),color-mix(in srgb,var(--mut) 20%,transparent) 0);position:relative}
 .ring::after{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--card)}.ring b{position:relative;z-index:1}
@@ -275,6 +275,7 @@ button,summary,.chip,.act{touch-action:manipulation}
   input,select,textarea{font-size:16px}   /* iOS 확대 방지 */
 }
 @media (max-width:360px){
+  .act-tags{margin-top:1px;padding-right:0}
   main{padding-left:10px;padding-right:10px}#v-stock>.chips{margin-left:-10px!important;margin-right:-10px!important;padding-left:10px;padding-right:10px}
   header.top{padding-left:12px;padding-right:12px}.top h1{font-size:1.2rem}.top .r1{gap:6px}.fresh{padding:4px 9px;font-size:.7rem}.iconbtn{width:40px;height:44px}
   .card{padding-left:13px;padding-right:13px}
