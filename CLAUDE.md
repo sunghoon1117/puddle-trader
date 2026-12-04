@@ -19,7 +19,7 @@
 | `tools/em_check.py`, `signal_study.js` | 연구용(결과만 `data/em_check.json`, `signal_study.json`): 예상 범위 적중률·감마 오차(과거 옵션 자료 필요), 매수 신호 개선 후보의 표본 외 시험. 신호는 확인 구간에서 확실히 나을 때만 바꾼다 |
 | `bt-worker.js` | 백그라운드 검증·자동 보정(기준선 비교, 표본 외, 중립 ETF) |
 | `app.js`, `styles.css`, `index.html`, `sw.js`, `manifest.webmanifest`, `guide.html` | 모바일 우선 UI(오늘·종목·시장·내 계좌, 헤더의 ⚙설정), 서비스 워커, 사용 설명서 |
-| `worker/proxy.js`, `worker/wrangler.toml` | Cloudflare Worker: `/api/batch`(실시간 시세), `/api/chart`, `/api/search`(종목 검색: 한글은 네이버 자동완성, 그 밖은 야후), `/api/fund`(재무 원자료). 비밀 키 없음. 앱 주소·localhost Origin 만 응답 + 접속 IP 당 1분 200회 제한(`ratelimits`) |
+| `worker/proxy.js`, `worker/wrangler.toml` | Cloudflare Worker: `/api/batch`(실시간 시세), `/api/ext`(미국 종목 프리장·애프터장 마지막 체결가. 앱은 내 계좌 평가·표시에만 쓰고 신호·점수에는 넣지 않는다. 같은 규칙이 `server.py` 에도 있음), `/api/chart`, `/api/search`(종목 검색: 한글은 네이버 자동완성, 그 밖은 야후), `/api/fund`(재무 원자료). 비밀 키 없음. 앱 주소·localhost Origin 만 응답 + 접속 IP 당 1분 200회 제한(`ratelimits`) |
 | `tools/update_data.py` | 야후 시세·재무 → `data/px/*.json`, `fund.json`, `manifest.json`. 평균 주식 수가 없는 한국 종목은 가장 최근 결산일 보통주 수를 모든 해에 쓴다 |
 | `tools/sec_check.py`, `sec_local.py`(+`.bat`) | SEC 는 GitHub 서버 IP 를 막지만 사용자 PC 는 열림 → PC 에서 수집해 `data/tracker` 를 커밋·푸시. `tracker_collect.py` 가 사이트+저장소 데이터를 합쳐 서버 실행이 PC 수집분을 지우지 않는다. 연락처는 사용자 PC 환경변수 `SEC_USER_AGENT` 에만 둔다 |
 | `tools/tracker_collect.py` | SEC Form4·13F → `data/tracker/*.json`. 13F 를 천 달러로 적는 제출자는 `in_thousands` 로 보정. 정정(4/A)·공동 보고로 겹친 내부자 거래는 `dedupe_form4` 가 나중 공시만 남긴다 |

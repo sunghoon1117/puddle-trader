@@ -89,6 +89,8 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.chart(q)
         if u.path == "/api/batch":        # 여러 종목의 최근 일봉(장중 잠정 포함)을 한 번에 — 앱이 20초마다 호출
             return self.batch(q)
+        if u.path == "/api/ext":          # 미국 종목의 프리장·애프터장 마지막 체결가(워커의 /api/ext 와 같은 규칙)
+            return self.ext(q)
         if u.path == "/api/refresh":      # 앱의 '지금 갱신' 버튼
             if not STATE["running"]:
                 STATE["last"] = 0
@@ -149,6 +151,38 @@ class H(http.server.SimpleHTTPRequestHandler):
         with ThreadPoolExecutor(8) as ex:
             res = dict(ex.map(one, syms))
         self.send_json(200, {k: v for k, v in res.items() if v})
+
+    def ext(self, q):
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+        from concurrent.futures import ThreadPoolExecutor
+        syms = [s.strip().upper() for s in (q.get("s", [""])[0]).split(",") if s.strip()][:30]
+        if not syms or not all(SYM.fullmatch(s) for s in syms):
+            return self.send_json(400, {"error": "bad request"})
+
+        def quote(res):
+            m, ts = res.get("meta", {}), res.get("timestamp") or []
+            c, rt, reg = res["indicators"]["quote"][0].get("close") or [], m.get("regularMarketTime"), m.get("regularMarketPrice")
+            for t, v in zip(reversed(ts), reversed(c)):
+                if not v:
+                    continue
+                x = dt.datetime.fromtimestamp(t, ZoneInfo("America/New_York"))
+                mins = x.hour * 60 + x.minute
+                s = "pre" if mins < 570 else "post" if mins >= 780 and rt and t >= rt else None
+                return {"p": round(v, 4), "t": t, "s": s, "reg": reg} if s and rt and reg and t >= rt else None
+            return None
+
+        def one(sym):
+            for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(f"https://{host}/v8/finance/chart/{urllib.parse.quote(sym)}?range=1d&interval=5m&includePrePost=true", headers=UA), timeout=10) as r:
+                        return sym, quote(json.loads(r.read())["chart"]["result"][0]), True
+                except Exception:
+                    continue
+            return sym, None, False
+        with ThreadPoolExecutor(8) as ex:
+            res = list(ex.map(one, syms))
+        self.send_json(200, {s: v for s, v, ok in res if ok})
 
     def send_bytes(self, code, data):
         self.send_response(code)

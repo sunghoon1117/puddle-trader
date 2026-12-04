@@ -378,6 +378,14 @@ def bs_gamma(s, k, t, r, v):
     return math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (s * v * math.sqrt(t))
 
 
+def other_side_iv(q, s, k, t, r, call):
+    """반대쪽(내가격) 호가의 내재변동성. 시간가치가 호가 폭의 절반보다 작으면 변동성을 알려 주지 못하므로 쓰지 않는다"""
+    m = mid(q["bid"], q["ask"])
+    if m is None or m - max(0, (s - k) if call else (k - s)) <= (q["ask"] - q["bid"]) / 2:
+        return None
+    return implied_vol(m, s, k, t, r, call)
+
+
 def option_flows(ch, picks, rate, oi=None):
     """행사가별 [행사가, 콜 거래량, 풋 거래량, 콜 감마, 풋 감마, 콜 델타, 풋 델타].
     델타 = |델타| × 미결제약정 × 100 × S (천 달러).
@@ -386,7 +394,7 @@ def option_flows(ch, picks, rate, oi=None):
     딜러가 어느 쪽인지는 알 수 없어 부호는 화면에서 '가정'으로만 붙인다."""
     s, asof = ch["spot"], ch["asof"]
     live = [e for e in sorted(ch["exp"]) if e > asof]
-    total, per, oi_all, oi_ok = {}, {}, 0, 0
+    total, per, oi_all, oi_ok, oi_alt = {}, {}, 0, 0, 0
     two_all, two_diff = 0, 0        # OCC 와 Nasdaq 호가표의 미결제약정 대조(현재가 ±20%)
     for e in live:
         t = max((e - asof).days, 0.5) / 365
@@ -398,6 +406,10 @@ def option_flows(ch, picks, rate, oi=None):
             call_side = k >= s
             q = c if call_side else p
             iv = implied_vol(mid(q["bid"], q["ask"]), s, k, t, rate, call_side)
+            alt = False
+            if not iv:      # 거래가 드문 종목은 외가격 호가가 비어 있을 때가 많다 → 같은 행사가의 반대쪽 호가로 대신한다
+                iv = other_side_iv(p if call_side else c, s, k, t, rate, not call_side)
+                alt = bool(iv)
             g = bs_gamma(s, k, t, rate, iv) * 100 * s * s * 0.01 / 1000 if iv else 0
             coi, poi = occ.get(k, (0, 0)) if occ is not None else (c["oi"], p["oi"])
             if occ is not None and abs(k / s - 1) <= 0.2:
@@ -405,6 +417,7 @@ def option_flows(ch, picks, rate, oi=None):
                 two_diff += abs(c["oi"] - coi) + abs(p["oi"] - poi)
             oi_all += coi + poi
             oi_ok += coi + poi if iv else 0
+            oi_alt += coi + poi if alt else 0
             unit = 100 * s / 1000
             dc = bs_delta(s, k, t, rate, iv, True) * unit if iv else 0
             dp = -bs_delta(s, k, t, rate, iv, False) * unit if iv else 0
@@ -420,7 +433,7 @@ def option_flows(ch, picks, rate, oi=None):
 
     if not total:
         raise RuntimeError("거래량·감마 자료 없음")
-    return {"asof": asof.isoformat(), "spot": s, "cover": round(oi_ok / oi_all, 3) if oi_all else 0,
+    return {"asof": asof.isoformat(), "spot": s, "cover": round(oi_ok / oi_all, 3) if oi_all else 0, "alt": round(oi_alt / oi_all, 3) if oi_all else 0,
             "oiDiff": round(two_diff / two_all, 4) if two_all else None,
             "expiries": [{"d": d, "rows": pack(per[d])} for d in picks if per.get(d)], "all": pack(total)}
 

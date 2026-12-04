@@ -177,6 +177,38 @@ async function liveTick() {
 }
 async function refreshLight() { const before = MAN?.updated; try { const m = await jget('data/manifest.json?t=' + Date.now(), 6000, { cache: 'no-store' }); if (m.updated !== before) refresh(false); else renderFresh(); } catch (e) { renderFresh(); } }
 
+/* ───────── 프리장·애프터장 가격(미국) ─────────
+   내 계좌의 평가금액·수익률과 종목 화면의 표시에만 쓴다. 매수 신호·점수·과거 검증은 정규장 종가 그대로다.
+   야후는 미 동부 04:00~20:00 의 거래만 준다(그 밖의 밤 시간 거래는 없음). 한국 종목은 정규장 가격만. */
+let EXT = {}, extAt = 0, extBusy = false;
+const isUS = s => /^[A-Z][A-Z0-9-]{0,9}$/.test(s || '');
+const etDay = t => new Date(t * 1000).toLocaleDateString('sv-SE', { timeZone: 'America/New_York' });
+// 지금 쓸 수 있는 장외 가격: 정규장 중이 아니고, 마지막 정규장 값보다 새로울 때만
+function extNow(sym) {
+  const x = EXT[sym], p = PX[sym]; if (!x || !p || !p.c.length || marketOpen()) return null;
+  if (!(x.p > 0 && x.reg > 0) || Date.now() / 1000 - x.t > 4.5 * 86400 || x.t < (p.mt || 0) - 60 || p.d.at(-1) > etDay(x.t)) return null;
+  return { p: x.p, t: x.t, s: x.s, reg: x.reg, chg: x.p / x.reg - 1 };
+}
+const extHours = () => { const t = etNow(); return t.wd >= 1 && t.wd <= 5 && !US_HOL.has(t.date) && t.mins >= 240 && t.mins < 1200 && !marketOpen(); };
+const extName = x => x.s === 'pre' ? '프리장' : extHours() && etDay(x.t) === etNow().date ? '애프터장' : '애프터장 마감';
+async function extTick(force) {
+  if (document.hidden || !S.settings.auto || marketOpen() || extBusy) return;
+  if (!force && Date.now() - extAt < (extHours() ? 25e3 : 15 * 6e4)) return;   // 장외 시간에는 약 30초, 그 밖(밤·주말)은 15분마다
+  const syms = [...new Set(watchSyms().length ? [...S.holdings.map(h => h.sym), ...S.watch.map(w => w.sym)] : [])].filter(isUS).slice(0, 30);
+  const bases = []; if (proxyBase()) bases.push(proxyBase()); if (localApi()) bases.push('');
+  if (!syms.length || !bases.length) return; extBusy = true; extAt = Date.now();
+  try {
+    for (const b of bases) {
+      try {
+        const j = await jget(`${b}/api/ext?s=${encodeURIComponent(syms.join(','))}`, 8000, { cache: 'no-store' }); let chg = 0;
+        for (const s of syms) { const o = j[s]; if (o && o.p > 0 && o.reg > 0 && o.t > 0 && (o.s === 'pre' || o.s === 'post')) { if (!EXT[s] || EXT[s].p !== o.p || EXT[s].s !== o.s) chg++; EXT[s] = { p: +o.p, reg: +o.reg, t: +o.t, s: o.s }; } else if (s in j && EXT[s]) { delete EXT[s]; chg++; } }
+        if (chg) { IDB.set('ext', EXT); if (view === 'acct' || view === 'stock') softRender(); }
+        break;
+      } catch (e) { /* 다음 경로 */ }
+    }
+  } finally { extBusy = false; }
+}
+
 /* ───────── CNN 공포탐욕 지수 ─────────
    CNN 서버는 스크립트·서버(GitHub 등)의 요청을 봇으로 차단하므로, 일반 웹페이지처럼 '사용자 휴대폰 브라우저가 직접' 읽는다(헤더 위장 없음).
    읽지 못하면 자체 공포지수(가격 기반, 과거 검증됨)로 자동 대체. */
@@ -249,8 +281,8 @@ function runBacktest() {
 function updProg() { const b = $('#btBar'); if (b) b.style.width = (btProg * 100) + '%'; const t = $('#btMsg'); if (t) t.textContent = btMsg; }
 
 /* ───────── 포트폴리오·추천 ───────── */
-function portfolio() {
-  let stocks = 0, lev = 0; const rows = S.holdings.map(h => { const p = priceOf(h.sym) ?? h.avg, val = toUSD(h.sym, h.qty * p), w = S.watch.find(x => x.sym === h.sym), L = w?.lev || 1; stocks += val; if (L > 1) lev += val; return { ...h, p, np: priceOf(h.sym) == null, val, pl: h.avg ? p / h.avg - 1 : 0, L, beta: w?.beta || 1 }; });
+function portfolio(useExt = true) {   // useExt: 프리장·애프터장 가격 반영(내 계좌 표시용). 매수 금액 계산은 정규장 가격으로
+  let stocks = 0, lev = 0; const rows = S.holdings.map(h => { const x = useExt ? extNow(h.sym) : null, p = x ? x.p : priceOf(h.sym) ?? h.avg, val = toUSD(h.sym, h.qty * p), w = S.watch.find(x => x.sym === h.sym), L = w?.lev || 1; stocks += val; if (L > 1) lev += val; return { ...h, p, x, np: priceOf(h.sym) == null, val, pl: h.avg ? p / h.avg - 1 : 0, L, beta: w?.beta || 1 }; });
   const eq = stocks + (S.cash || 0); rows.forEach(r => r.wt = eq ? r.val / eq : 0); return { rows, stocks, lev, eq, cashPct: eq ? (S.cash || 0) / eq : null, levPct: eq ? lev / eq : 0 };
 }
 function confLine(L, k) {
@@ -261,7 +293,7 @@ function confLine(L, k) {
   return a.join(' · ');
 }
 function planFor(sym, L) {
-  const lv = LIVE[sym], ent = FEAT[sym]; if (!lv) return null; const x = lv.lens[L], st = S.settings, P = portfolio(), hold = P.rows.find(r => r.sym === sym), trimOn = params().trim !== false;
+  const lv = LIVE[sym], ent = FEAT[sym]; if (!lv) return null; const x = lv.lens[L], st = S.settings, P = portfolio(false), hold = P.rows.find(r => r.sym === sym), trimOn = params().trim !== false;
   const r = { kind: 'wait', label: '', lines: [], amount: null, shares: null, k: x.k, L };
   if (x.over) {
     r.kind = 'trim'; r.label = '과열 — 신규 매수 중단'; r.lines.push('주봉 RSI 70↑ 또는 고점권 과도한 이격: 추격 매수하지 않습니다.');
@@ -348,7 +380,7 @@ function vToday() {
   h += `<div class="card todaycard"><h2>오늘의 신호 <span class="muted small">점수는 확률이 아닙니다</span></h2>`;
   if (!items.length) h += `<div class="empty">시세를 받는 중이거나 데이터가 없습니다. 우측 상단 ↻ 를 눌러보세요.</div>`;
   else {
-    const P0 = portfolio(), dep0 = P0.eq ? Math.max(0, S.cash - P0.eq * S.settings.reserve / 100) : 0, tot0 = buys.reduce((a, x) => a + (planFor(x.w.sym, L)?.amount || 0), 0);
+    const P0 = portfolio(false), dep0 = P0.eq ? Math.max(0, S.cash - P0.eq * S.settings.reserve / 100) : 0, tot0 = buys.reduce((a, x) => a + (planFor(x.w.sym, L)?.amount || 0), 0);
     const dupNote = buys.length > 1 && P0.eq && tot0 > dep0 * 1.01 ? `<div class="note small" style="margin:0 0 8px">카드마다 같은 현금으로 계산해 예시 금액 합계(${F.usd(tot0)})가 투자 가능 현금(${F.usd(dep0)})을 넘습니다.</div>` : '';
     h += buys.length ? `<p class="small muted" style="margin:0 0 8px">새로 켜진 매수 신호 ${buys.length}개 · 차수별로 나눠서</p>` + dupNote + buys.slice(0, 5).map(card).join('') + (buys.length > 5 ? `<details style="margin-bottom:10px"><summary class="b" style="cursor:pointer;padding:6px 0">나머지 ${buys.length - 5}개 보기</summary><div style="margin-top:8px">${buys.slice(5).map(card).join('')}</div></details>` : '') : `<div class="empty" style="padding:12px">지금은 <b>새로 켜진 매수 신호</b>가 없습니다.</div>`;
     if (trims.length) h += `<h3 style="margin:10px 0 8px">과열 — 신규 매수 중단</h3>` + trims.map(card).join('');
@@ -439,6 +471,7 @@ function splitCols(el) {
 WIDE.addEventListener?.('change', () => softRender());
 function keepOpen() { document.querySelectorAll('.view.on details').forEach(d => { if (OPENED.has(foldKey(d))) d.open = true; }); }
 document.addEventListener('toggle', e => { const d = e.target; if (d.tagName !== 'DETAILS' || !d.isConnected) return; d.open ? OPENED.add(foldKey(d)) : OPENED.delete(foldKey(d)); }, true);
+const extChip = sym => { const x = extNow(sym); return x ? `<span class="q-ext small">${extName(x)} <b>${fmtPx(sym, x.p)}</b> <span class="${cls(x.chg)}">${F.pct(x.chg)}</span></span>` : ''; };
 function vStock() {
   if (!curSym || !S.watch.find(w => w.sym === curSym)) curSym = S.watch[0]?.sym; const w = S.watch.find(x => x.sym === curSym), L = S.settings.lens, el = $('#v-stock');
   if (watchEdit && w) { el.innerHTML = watchEditor(); return; }
@@ -453,7 +486,7 @@ function vStock() {
   const ev = E.events(Fx, lv.sc[L], L, prm.thr[L], {}), sm = ev.length ? E.summarize(ev, { [w.sym]: Fx }) : null;
   const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; if (ta) ta.long = TA.longLines(bars); loadTaCheck(); loadCal();
   const q1 = dayChg(w.sym, lv.price);
-  h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}</div></div>${range52(w.sym, Fx.B.dd[i])}
+  h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
   <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div>${krNote}${levNote}</div>
   ${signalCard(w.sym, sm)}
   ${ddCard(w.sym)}
@@ -504,13 +537,24 @@ function chartBars(sym) {
   return b;
 }
 async function loadTaCheck() { if (TACHECK || Date.now() - taAt < 6e4) return; taAt = Date.now(); try { TACHECK = await jget('data/ta_check.json', 8000); IDB.set('tacheck', TACHECK); } catch (e) { try { TACHECK = (await IDB.get('tacheck')) || null; } catch (x) { } } if (TACHECK && view === 'stock') softRender(); }
+// 현재가와 직전 종가: 시세 파일과 캔들 중 날짜가 더 새로운 쪽에서 가져온다
+function lastPx(sym, b) {
+  const p = PX[sym], n = b ? b.c.length - 1 : -1;
+  if (p && p.c.length > 1 && (n < 0 || p.d.at(-1) >= b.d[n])) return { cur: p.c.at(-1), prev: p.c.at(-2) };
+  return n > 0 ? { cur: b.c[n], prev: b.c[n - 1] } : null;
+}
+// 차트 위 현재가 줄: 정규장 가격을 크게, 프리장·애프터장 가격이 있으면 옆에
+function nowRow(sym, b) {
+  const q = lastPx(sym, b); if (!q) return ''; const cur = q.cur, d = cur / q.prev - 1, x = extNow(sym), c = v => `<span class="${cls(v)}">${v >= 0 ? '▲' : '▼'} ${F.pct(Math.abs(v)).replace('+', '')}</span>`;
+  return `<div class="cv-now"><div><span class="l">${freshness().open ? '현재가' : '정규장 종가'}</span><b>${fmtPx(sym, cur)}</b>${c(d)}</div>${x ? `<div class="ext"><span class="l">${extName(x)}</span><b>${fmtPx(sym, x.p)}</b>${c(x.chg)}</div>` : ''}</div>`;
+}
 function chartCard(sym, b, A) {
   const chip = (attr, v, on, t) => `<button class="chip" ${attr}="${v}" aria-pressed="${on}">${t}</button>`, act = (attr, v, t, off) => `<button class="chip" ${attr}="${v}"${off ? ' disabled' : ''}>${t}</button>`;
   if (VP.sym !== sym) { VP = { sym, take: RANGE_N[range], back: 0 }; DRAW = null; PEND = null; }
   const mine = ((S.draws || {})[sym] || []).length;
   return `<div class="card full"><h2>차트 · 기술적 분석 <span class="muted small">선은 규칙으로 자동 · 참고</span></h2>
   <div class="chips">${Object.keys(RANGE_N).map(r => chip('data-rng', r, !VP.back && VP.take === RANGE_N[r], r)).join('')}</div>
-  <canvas id="cv" class="candle" role="img" aria-label="${esc(sym)} 캔들 차트와 추세선"></canvas><div class="small muted" id="cvInfo" aria-live="polite">${drawHint()}</div>
+  ${nowRow(sym, b)}<canvas id="cv" class="candle" role="img" aria-label="${esc(sym)} 캔들 차트와 추세선"></canvas><div class="small muted" id="cvInfo" aria-live="polite">${drawHint()}</div>
   <div class="small muted chl">아래 칸</div><div class="chips">${SUBS.map(([k, n]) => chip('data-sub', k, SUB === k, n)).join('')}</div>
   <div class="small muted chl">차트에 표시</div><div class="chips">${LAY_NAMES.map(([k, n]) => chip('data-lay', k, LAY[k], (MA_COL[k.slice(2)] && k.startsWith('ma') ? `<i class="dot" style="background:${MA_COL[k.slice(2)]}"></i>` : '') + n)).join('')}</div>
   <div class="small muted chl">확대·선 긋기</div><div class="chips">${act('data-chz', 'prev', '◀ 이전')}${act('data-chz', 'next', '다음 ▶')}${act('data-chz', 'in', '＋ 확대')}${act('data-chz', 'out', '－ 축소')}${act('data-chz', 'now', '최신으로')}${chip('data-draw', 'line', DRAW === 'line', '✎ 추세선')}${chip('data-draw', 'h', DRAW === 'h', '✎ 수평선')}${act('data-draw', 'undo', '되돌리기', !mine)}${act('data-draw', 'clear', `내 선 지우기${mine ? ' (' + mine + ')' : ''}`, !mine)}</div>
@@ -642,8 +686,9 @@ function paintChart() {
   if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr); if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const n = b.c.length, take = Math.round(clamp(VP.take, Math.min(20, n), n)), end = n - 1 - clamp(VP.back, 0, n - take), s0 = end - take + 1, extra = end === n - 1 ? Math.max(3, Math.round(take * .06)) : 0, cs = getComputedStyle(document.documentElement), col = v => cs.getPropertyValue(v).trim();
-  const good = col('--good'), bad = col('--bad'), mut = col('--mut'), ink = col('--ink'), pl = 4, pr = isKR(sym) ? 56 : 48, pt = 8, pb = 18, sub = SUB === 'vol' && !b.v.length ? '' : SUB, vh = !sub ? 0 : sub === 'vol' ? 46 : 74, ph = H - pt - pb - vh, I = indicators(b);
-  const slot = (W - pl - pr) / (take + extra), X = i => pl + (i - s0 + .5) * slot, lo = Math.log(minOf(b.l.slice(s0, end + 1)) * .97), hi = Math.log(maxOf(b.h.slice(s0, end + 1)) * 1.03), Y = v => pt + (1 - (Math.log(v) - lo) / (hi - lo)) * ph, inv = y => Math.exp(lo + (1 - (y - pt) / ph) * (hi - lo));
+  const good = col('--good'), bad = col('--bad'), mut = col('--mut'), ink = col('--ink'), pl = 4, pr = isKR(sym) ? 62 : 54, pt = 8, pb = 18, sub = SUB === 'vol' && !b.v.length ? '' : SUB, vh = !sub ? 0 : sub === 'vol' ? 46 : 74, ph = H - pt - pb - vh, I = indicators(b);
+  const q = lastPx(sym, b) || { cur: b.c[n - 1] }, cur = q.cur, latest = end === n - 1, xt = latest ? extNow(sym) : null, more = latest ? [cur, ...(xt ? [xt.p] : [])] : [];
+  const slot = (W - pl - pr) / (take + extra), X = i => pl + (i - s0 + .5) * slot, lo = Math.log(Math.min(minOf(b.l.slice(s0, end + 1)), ...more) * .97), hi = Math.log(Math.max(maxOf(b.h.slice(s0, end + 1)), ...more) * 1.03), Y = v => pt + (1 - (Math.log(v) - lo) / (hi - lo)) * ph, inv = y => Math.exp(lo + (1 - (y - pt) / ph) * (hi - lo));
   const label = v => v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 100 ? v.toFixed(0) : v.toFixed(v >= 10 ? 1 : 2), taken = [], tag = (v, color) => { const y0 = clamp(Y(v), pt + 7, pt + ph - 7); let y = y0; for (let k = 0; k < 4 && taken.some(t => Math.abs(t - y) < 17); k++) { const t = taken.find(t => Math.abs(t - y) < 17); y = t + (y0 > t ? 17 : -17); } if (Math.abs(y - y0) > 34 || y < pt + 7 || y > pt + ph - 7 || taken.some(t => Math.abs(t - y) < 16)) return; taken.push(y); g.fillStyle = color; g.fillRect(W - pr + 1, y - 8, pr - 1, 16); g.fillStyle = col('--card'); g.fillText(label(v), W - pr + 4, y + 4); };
   const day = new Map(b.d.map((d, i) => [d, i])), idxOf = d => { if (day.has(d)) return day.get(d); let a = 0, z = n - 1, r = null; while (a <= z) { const m = (a + z) >> 1; if (b.d[m] <= d) { r = m; a = m + 1; } else z = m - 1; } return r; };
   const sig = new Map(); for (const e of ev) { const i = day.get(e.d); if (i != null && i >= s0 && i <= end) sig.set(i, e.k); }
@@ -706,7 +751,15 @@ function paintChart() {
     spec.a.forEach((a, k) => { g.strokeStyle = k ? '#d97706' : col('--info'); g.lineWidth = 1.4; g.beginPath(); let on = false; for (let i = s0; i <= end; i++) { if (a[i] == null) { on = false; continue; } on ? g.lineTo(X(i), Z(a[i])) : (g.moveTo(X(i), Z(a[i])), on = true); } g.stroke(); });
     const last = spec.a[0][end]; words(spec.n + (last == null ? '' : ' ' + (Math.abs(last) >= 100 ? last.toFixed(0) : last.toFixed(1))), pl + 2, top + 9, mut, 'left');
   }
-  tag(b.c[end], end === n - 1 ? (b.c[n - 1] >= b.c[n - 2] ? good : bad) : mut);   // 오른쪽 끝 가격을 먼저 놓고, 다른 가격표는 겹치지 않게 밀어 놓는다
+  // 현재가: 화면을 가로지르는 점선 + 오른쪽의 큰 가격표. 지난 구간을 보고 있어도 표시한다(범위 밖이면 위·아래 끝에 ▲▼)
+  const curCol = cur >= (q.prev ?? cur) ? good : bad, exact = v => isKR(sym) ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US', { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 });
+  const nowTag = (v, color, up) => { const raw = Y(v), out = raw < pt ? '▲' : raw > pt + ph ? '▼' : ''; let y = clamp(raw, pt + 10, pt + ph - 10); if (up != null && Math.abs(y - up) < 21) y = clamp(up + (y >= up ? 21 : -21), pt + 10, pt + ph - 10);
+    if (!out) { g.strokeStyle = color; g.lineWidth = 1.3; seg(pl, raw, W - pr, raw, [6, 3]); } g.fillStyle = color; g.beginPath(); g.moveTo(W - pr - 6, y); g.lineTo(W - pr + 1, y - 10); g.lineTo(W, y - 10); g.lineTo(W, y + 10); g.lineTo(W - pr + 1, y + 10); g.closePath(); g.fill();
+    g.fillStyle = col('--card'); g.font = 'bold 12px ' + CFONT.replace(/^.*?px /, ''); g.fillText(out + exact(v), W - pr + 3, y + 4.5); g.font = CFONT; taken.push(y - 4, y + 4); return y; };
+  const y1 = nowTag(cur, curCol);   // 현재가를 먼저 놓고, 다른 가격표는 겹치지 않게 밀어 놓는다
+  if (xt) { const y2 = nowTag(xt.p, col('--warn'), y1); words(xt.s === 'pre' ? '프리장' : '애프터', W - pr - 10, y2 + (y2 > y1 ? 13 : -6), col('--warn'), 'right'); }
+  if (latest) { g.fillStyle = curCol; g.strokeStyle = col('--card'); g.lineWidth = 2; dot(X(n - 1), Y(cur), 4.5); g.fill(); g.stroke(); }
+  else tag(b.c[end], mut);
   for (const q of (S.draws || {})[sym] || []) if (q.t === 'h' && Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, ink);
   if (near && LAY.sr) for (const q of A.levels.sup.concat(A.levels.res).sort((x, y) => Math.abs(x.p - b.c[end]) - Math.abs(y.p - b.c[end]))) if (Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, SRLINE);
   g.fillStyle = mut; g.fillText(b.d[s0], pl, H - 4); g.textAlign = 'right'; g.fillText(b.d[end], W - pr, H - 4); g.textAlign = 'center'; g.fillText(b.d[s0 + (take >> 1)].slice(5), X(s0 + (take >> 1)), H - 4); g.textAlign = 'left';
@@ -728,14 +781,20 @@ function allocBar(P) {
   if (P.cashPct > 0) parts.push(['현금', P.cashPct, 'var(--c0)']);
   return `<div class="alloc" aria-hidden="true">${parts.map(x => `<i style="width:${(x[1] * 100).toFixed(2)}%;background:${x[2]}"></i>`).join('')}</div><div class="alloc-l">${parts.map(x => `<span><i style="background:${x[2]}"></i>${esc(x[0])}<b>${F.p0(x[1])}</b></span>`).join('')}</div>`;
 }
+// 총자산 아래: 장외 가격이 정규장 종가와 얼마나 다른지
+function extSum(P) {
+  const rows = P.rows.filter(r => r.x); if (!rows.length) return '';
+  const diff = rows.reduce((a, r) => a + toUSD(r.sym, r.qty * (r.x.p - r.x.reg)), 0), base = P.eq - diff, last = rows.reduce((a, r) => r.x.t > a.t ? r.x : a, rows[0].x);
+  return `<div class="extsum"><span class="pill warn">${extName(last)} 반영</span><span class="small">정규장 종가 대비 <b class="${cls(diff)}">${diff >= 0 ? '+' : '-'}${mU(Math.abs(diff))}${base > 0 ? ` (${F.pct(diff / base)})` : ''}</b></span><span class="small muted">${new Date(last.t * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 체결 · 미국 종목만 · 신호는 정규장 기준</span></div>`;
+}
 function vAcct() {
   const P = portfolio(), st = S.settings, L = S.settings.lens; let h = '';
   const dep = P.eq ? Math.max(0, S.cash - P.eq * st.reserve / 100) : 0;
-  h += `<div class="card full acct-bar"><div class="asset"><span class="l">총자산(${st.krw ? 'KRW' : 'USD'})</span><b class="big">${mU(P.eq)}</b></div>${allocBar(P)}<div class="row" style="margin-top:14px"><button class="chip" id="krwTog" aria-pressed="${!!st.krw}">원화로 보기</button><span class="small muted">${st.krw ? `환율 ${wonOf(1)}/$ 기준(지금 환율)` : '달러 종목은 달러로 표시 중'}</span></div>${st.krw ? '<p class="small muted" style="margin:8px 0 0">원화 금액은 지금 환율로 바꾼 값입니다. 수익률(%)은 종목의 통화 기준이며, 매수 당시 환율을 몰라 환차손익은 반영하지 않습니다.</p>' : ''}</div>`;
+  h += `<div class="card full acct-bar"><div class="asset"><span class="l">총자산(${st.krw ? 'KRW' : 'USD'})</span><b class="big">${mU(P.eq)}</b></div>${extSum(P)}${allocBar(P)}<div class="row" style="margin-top:14px"><button class="chip" id="krwTog" aria-pressed="${!!st.krw}">원화로 보기</button><span class="small muted">${st.krw ? `환율 ${wonOf(1)}/$ 기준(지금 환율)` : '달러 종목은 달러로 표시 중'}</span></div>${st.krw ? '<p class="small muted" style="margin:8px 0 0">원화 금액은 지금 환율로 바꾼 값입니다. 수익률(%)은 종목의 통화 기준이며, 매수 당시 환율을 몰라 환차손익은 반영하지 않습니다.</p>' : ''}</div>`;
   h += `<div class="mk m3 acct-bar"><div><div class="l">현금 · 비중/목표</div><div class="v">${mU(S.cash)} <span class="small muted">${P.cashPct == null ? '' : F.p0(P.cashPct) + '/' + st.cashTarget + '%'}</span></div></div><div><div class="l">투자 가능 현금</div><div class="v">${mU(dep)}</div></div><div><div class="l">레버리지 비중</div><div class="v ${P.levPct * 100 > st.maxLev ? 'neg' : ''}">${F.p0(P.levPct)} <span class="small muted">/${st.maxLev}%</span></div></div></div>`;
   h += `<div class="card holdcard"><h2>보유 종목 <span class="row"><button class="btn sm" id="editCash">현금</button><button class="btn sm pri" id="addHold">＋ 추가</button></span></h2>`;
   if (!P.rows.length) h += `<div class="empty">보유 종목이 없습니다. 추가하면 추천이 내 비중·현금에 맞춰 계산됩니다.</div>`;
-  else h += `<div class="holds">${P.rows.map(r => { const pl = planFor(r.sym, L), lv = LIVE[r.sym], w = S.watch.find(x => x.sym === r.sym), gain = (r.p - r.avg) * r.qty; return `<div class="hold"><div class="hold-h"><div class="hold-t"><b>${esc(r.sym)}</b>${w && w.name ? ` <span class="small muted">${esc(w.name)}</span>` : ''}</div><div class="hold-pl ${cls(r.pl)}">${F.pct(r.pl)}<span class="small">${gain >= 0 ? '+' : '-'}${pxA(r.sym, Math.abs(gain))}</span></div></div><div class="hold-g"><div><span class="l">수량</span><b>${esc(r.qty)}</b></div><div><span class="l">평균단가</span><b>${pxA(r.sym, r.avg)}</b></div><div><span class="l">현재가</span><b>${pxA(r.sym, r.p)}</b>${r.np ? '<span class="small muted">시세 없음(매수가 기준)</span>' : ''}</div><div><span class="l">평가금액</span><b>${amtA(r.sym, r.val)}</b></div><div><span class="l">비중</span><b>${F.p0(r.wt)}</b></div><div><span class="l">오늘 판단</span><span>${lv && pl ? actPill(lv.lens[L], pl) : '–'}</span></div></div><div class="row hold-b"><button class="btn sm pri" data-mytrade="${esc(r.sym)}|buy">매수·매도 기록</button><button class="btn sm" data-edith="${esc(r.sym)}">수정</button></div></div>`; }).join('')}</div>`;
+  else h += `<div class="holds">${P.rows.map(r => { const pl = planFor(r.sym, L), lv = LIVE[r.sym], w = S.watch.find(x => x.sym === r.sym), gain = (r.p - r.avg) * r.qty; return `<div class="hold"><div class="hold-h"><div class="hold-t"><b>${esc(r.sym)}</b>${w && w.name ? ` <span class="small muted">${esc(w.name)}</span>` : ''}</div><div class="hold-pl ${cls(r.pl)}">${F.pct(r.pl)}<span class="small">${gain >= 0 ? '+' : '-'}${pxA(r.sym, Math.abs(gain))}</span></div></div><div class="hold-g"><div><span class="l">수량</span><b>${esc(r.qty)}</b></div><div><span class="l">평균단가</span><b>${pxA(r.sym, r.avg)}</b></div><div><span class="l">${r.x ? extName(r.x) : '현재가'}</span><b>${pxA(r.sym, r.p)}</b>${r.x ? `<span class="small nowrap ${cls(r.x.chg)}">정규 ${F.pct(r.x.chg)}</span>` : ''}${r.np ? '<span class="small muted">시세 없음(매수가 기준)</span>' : ''}</div><div><span class="l">평가금액</span><b>${amtA(r.sym, r.val)}</b></div><div><span class="l">비중</span><b>${F.p0(r.wt)}</b></div><div><span class="l">오늘 판단</span><span>${lv && pl ? actPill(lv.lens[L], pl) : '–'}</span></div></div><div class="row hold-b"><button class="btn sm pri" data-mytrade="${esc(r.sym)}|buy">매수·매도 기록</button><button class="btn sm" data-edith="${esc(r.sym)}">수정</button></div></div>`; }).join('')}</div>`;
   h += `</div>`;
   const mk = marketNow(), notes = [];
   if (P.eq) {
@@ -751,7 +810,7 @@ function vAcct() {
 }
 function holdForm(sym) { const h = S.holdings.find(x => x.sym === sym); openModal(`<h2>${h ? esc(sym) + ' 보유 수정(직접 입력)' : '보유 종목 추가'}</h2>${h ? `<div class="row"><button class="btn sm pri" data-mytrade="${esc(sym)}|buy">매수 기록</button><button class="btn sm" data-mytrade="${esc(sym)}|sell">매도 기록</button></div><p class="small muted" style="margin:0">수량·평단을 합산/평균으로 반영하려면 ‘매수 기록’을 쓰세요. 이 화면은 값을 <b>덮어씁니다</b>(잘못 입력한 값 정정용).</p>` : ''}<div class="form"><label class="f">티커<input id="hSym" value="${esc(h?.sym || '')}" ${h ? 'readonly' : ''} autocapitalize="characters"></label><label class="f">수량<input id="hQty" inputmode="decimal" value="${esc(h?.qty ?? '')}"></label><label class="f">평균단가(${h && isKR(h.sym) ? '원' : h ? 'USD' : '해당 통화'})<input id="hAvg" inputmode="decimal" value="${esc(h?.avg ?? '')}"></label></div><div class="row"><button class="btn pri" id="hSave">저장</button><button class="btn" data-close>취소</button><span class="sp"></span>${h ? '<button class="btn danger" id="hDel">삭제</button>' : ''}</div>`); }
 function tradeForm(sym, side) {
-  const h = S.holdings.find(x => x.sym === sym), today = new Date().toLocaleDateString('sv-SE'), px = sym ? priceOf(sym) : null;
+  const h = S.holdings.find(x => x.sym === sym), today = new Date().toLocaleDateString('sv-SE'), px = sym ? extNow(sym)?.p ?? priceOf(sym) : null;
   openModal(`<h2>거래 기록 <button class="btn sm" data-close>닫기</button></h2><div class="form"><label class="f">구분<select id="tSide"><option value="buy" ${side !== 'sell' ? 'selected' : ''}>매수</option><option value="sell" ${side === 'sell' ? 'selected' : ''}>매도</option></select></label><label class="f">티커<input id="tSym" value="${esc(sym || '')}" maxlength="15" autocapitalize="characters" placeholder="예: NVDA"></label><label class="f">거래 날짜<input type="date" id="tDate" value="${today}"></label><label class="f">수량<input id="tQty" inputmode="decimal"></label><label class="f">체결 단가 (해당 통화)<input id="tPx" inputmode="decimal" value="${px ? +px.toFixed(2) : ''}"></label></div>${h ? `<p class="small muted" style="margin:0">현재 보유 ${esc(h.qty)}주 · 평단 ${fmtPx(h.sym, h.avg)}</p>` : ''}<label class="chk"><input type="checkbox" id="tCash" ${S.cash > 0 ? 'checked' : ''}><span>현금(USD)에 반영 — 매수는 차감, 매도는 증가</span></label><p class="small muted" style="margin:0">매수는 수량을 더하고 <b>평균 단가를 가중평균</b>으로 다시 계산합니다. 매도는 수량을 줄이고 <b>실현손익</b>을 기록합니다(평단은 그대로).</p><div class="row"><button class="btn pri" id="tSave">저장</button><button class="btn" data-close>취소</button></div>`);
 }
 function saveTrade() {
@@ -1150,7 +1209,7 @@ document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === 
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1).split('/'); if (VIEWS.some(v => v[0] === h[0]) && (h[0] !== view || (h[1] && h[1] !== curSym))) { view = h[0]; if (h[1]) curSym = h[1]; render(); } });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.__pwa = e; if (view === 'set') render(); });
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { const a = document.activeElement; if (view === 'stock' && !(a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) && $('#modal').hidden) render(); }, 150); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickN = 0; tick(); checkUpdate(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickN = 0; tick(); checkUpdate(); extTick(true); } });
 window.addEventListener('online', () => refresh(false)); window.addEventListener('focus', () => { if (freshness().k !== 'ok') refreshLight(); });
 // 당겨서 새로고침(모바일)
 (() => { let y0 = null, d = 0; const ptr = $('#ptr'); addEventListener('touchstart', e => { y0 = e.touches.length === 1 && scrollY <= 0 && $('#modal').hidden && !e.target.closest('canvas,input,textarea,select,[data-drag]') ? e.touches[0].clientY : null; d = 0; }, { passive: true }); addEventListener('touchmove', e => { if (y0 != null && e.touches.length > 1) { y0 = null; ptr.classList.remove('on'); } if (y0 == null) return; d = e.touches[0].clientY - y0; ptr.classList.toggle('on', d > 60); ptr.textContent = d > 110 ? '↑ 놓으면 새로고침' : '↓ 당겨서 새로고침'; }, { passive: true }); addEventListener('touchend', () => { if (y0 != null && d > 110) refresh(true); ptr.classList.remove('on'); y0 = null; }); })();
@@ -1161,10 +1220,10 @@ window.addEventListener('online', () => refresh(false)); window.addEventListener
   applyTheme();
   const h = location.hash.slice(1).split('/'); if (VIEWS.some(v => v[0] === h[0])) { view = h[0]; if (h[1]) curSym = h[1]; }
   render();
-  try { const keys = (await IDB.keys()) || []; await Promise.all(keys.map(async k => { const v = await IDB.get(k); if (!v) return; if (String(k).startsWith('px:')) PX[k.slice(3)] = v; else if (k === 'man') MAN = v; else if (k === 'fund') FUND = v; else if (k === 'bt') RES = v; else if (k === 'tr') TR = v; else if (k === 'cnn') CNN = v; else if (k === 'cal') CAL = v; else if (k === 'mac') MAC = v; })); } catch (e) { }
+  try { const keys = (await IDB.keys()) || []; await Promise.all(keys.map(async k => { const v = await IDB.get(k); if (!v) return; if (String(k).startsWith('px:')) PX[k.slice(3)] = v; else if (k === 'man') MAN = v; else if (k === 'fund') FUND = v; else if (k === 'bt') RES = v; else if (k === 'tr') TR = v; else if (k === 'cnn') CNN = v; else if (k === 'ext') EXT = v; else if (k === 'cal') CAL = v; else if (k === 'mac') MAC = v; })); } catch (e) { }
   try { LIVE_URL = okProxy((await jget('data/live.json?t=' + Date.now(), 4000, { cache: 'no-store' })).live); } catch (e) { }
   recompute(); render();                         // 저장된 마지막 데이터로 즉시 표시(오프라인에서도 동작)
   await refresh(false);                           // 이어서 최신화
-  checkUpdate(); setInterval(checkUpdate, 5 * 6e4); setInterval(tick, 60000); setInterval(liveTick, 10000); setInterval(renderFresh, 15000);
+  checkUpdate(); setInterval(checkUpdate, 5 * 6e4); setInterval(tick, 60000); setInterval(liveTick, 10000); setInterval(extTick, 10000); extTick(true); setInterval(renderFresh, 15000);
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();
