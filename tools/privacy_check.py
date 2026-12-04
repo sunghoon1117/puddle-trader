@@ -63,12 +63,13 @@ for f in files():
         continue
     txt = open(f, encoding="utf8", errors="ignore").read()
     for name, rx in PATTERNS.items():
-        for m in rx.findall(txt):
-            if name == "이메일" and ALLOW_EMAIL.search(m):
+        for hit in rx.finditer(txt):
+            if name == "이메일" and ALLOW_EMAIL.search(hit.group()):
                 continue
             if name == "로컬 경로/사용자명" and rel.startswith("tools") :
                 continue
-            bad.append((rel, f"{name}: {m[:30]}"))
+            # 찾은 값은 적지 않는다: 이 출력은 공개 저장소의 실행 기록에 남는다
+            bad.append((rel, f"{name} ({txt.count(chr(10), 0, hit.start()) + 1}번째 줄, {len(hit.group())}자)"))
 if bad:
     print("개인정보/비밀 의심 항목 — 배포 중단")
     for r, w in bad[:30]:
