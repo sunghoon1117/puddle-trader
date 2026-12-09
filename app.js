@@ -823,7 +823,7 @@ function saveTrade() {
   else { if (!h || qty > h.qty + 1e-9) return alert(`보유 수량(${h ? h.qty : 0}주)보다 많이 매도할 수 없습니다.`); pl = (px - h.avg) * qty; h.qty = Math.round((h.qty - qty) * 1e6) / 1e6; if (h.qty <= 1e-9) S.holdings = S.holdings.filter(x => x !== h); }
   if (cash) S.cash = Math.max(0, ncash);
   S.journal.push({ id: Date.now(), date, sym, side, qty, px, avg: avgBefore, pl, fx: isKR(sym) ? fxKRW() : 1 });
-  if (!S.watch.find(w => w.sym === sym)) S.watch.push({ sym, lev: 1, type: 'stock', beta: 1 });
+  if (!S.watch.find(w => w.sym === sym)) { S.watch.push({ sym, lev: 1, type: 'stock', beta: 1 }); trackSym(sym); }
   save(); closeModal(); recompute(); render(); refresh(false);
 }
 function tradeLog() {
@@ -932,7 +932,10 @@ function vMarket() {
   const mg = (POS.leverage && POS.leverage.margin) || [], mgRow = mg.length > 3 ? `<tr class="click" data-dt="margin"><td>신용융자</td><td class="n">$${(mg.at(-1)[1] / 1e6).toFixed(2)}T</td><td class="n muted" colspan="2">${esc(mg.at(-1)[0])} 월말</td><td class="n">${F.pct(mg.at(-1)[1] / mg.at(-4)[1] - 1)}</td></tr>` : '';
   const mn = marketNow(), cn = cnnLive(), tile = (k, n, v, sub) => `<button class="tile" data-dt="${k}"><span>${n}</span><b>${v}</b><span>${sub}</span></button>`;
   const tiles = tile('cnn', 'CNN 공포탐욕', cn ? cn.score.toFixed(1) : '–', cn ? esc(CNN_KO[cn.rating] || cn.rating) : '추이 보기') + tile('vixts', 'VIX 기간구조', mn && mn.inv ? mn.inv.toFixed(2) : '–', mn && mn.inv ? (mn.inv >= 1 ? '역전(1 이상)' : '정상(1 미만)') : '추이 보기') + tile('breadth', '섹터 약세 비율', mn ? F.p0(mn.breadth) : '–', '추이 보기');
-  let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${mktTable().map(([nm, s, v]) => v ? `${MKT_GRP[s] ? `<tr class="grp"><td colspan="5">${MKT_GRP[s]}</td></tr>` : ''}<tr class="click" data-dt="px:${esc(s)}"><td>${esc(nm)}</td><td class="n">${v.last >= 1000 ? v.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.last.toFixed(2)}</td>${[v.d1, v.m1, v.m3].map(x => `<td class="n ${cls(x)}">${v.y ? (x >= 0 ? '+' : '') + x.toFixed(2) + '%p' : F.pct(x)}</td>`).join('')}</tr>` : '').join('')}${macroRows()}${mgRow}</tbody></table></div></div>`;
+  const mrow = ([nm, s, v]) => v ? `<tr class="click" data-dt="px:${esc(s)}"><td>${esc(nm)}</td><td class="n">${v.last >= 1000 ? v.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.last.toFixed(2)}</td>${[v.d1, v.m1, v.m3].map(x => `<td class="n ${cls(x)}">${v.y ? (x >= 0 ? '+' : '') + x.toFixed(2) + '%p' : F.pct(x)}</td>`).join('')}</tr>` : '';
+  const mt = mktTable(), pick = ss => mt.filter(r => ss.includes(r[1])).map(mrow).join('');
+  const panel = (title, body) => `<section class="mk3"><h3>${title}</h3><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+  let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><div class="mk3s">${panel('주가·변동성', pick(['^KS11', '^KQ11', 'SPY', 'QQQ', 'IWM', '^SOX', '^VIX']))}${panel('금리·채권', pick(['^TNX', '^FVX']) + macroRows(['T2Y', 'T3M', 'DFII10', 'BAMLH0A0HYM2']))}${panel('원자재·경제', pick(['CL=F', 'GC=F', 'HG=F']) + macroRows(['NFCI', 'ICSA', 'UNRATE']) + mgRow)}</div></div>`;
   h += newsMarketCard() + ctaCard() + calCard();
   el.innerHTML = h; foldCards(el);
 }
@@ -940,15 +943,15 @@ function vMarket() {
 /* ───────── 경제 일정(공식 자료) ───────── */
 let CAL = null, calAt = 0, MAC = null, macAt = 0;
 async function loadMac(force) { if (!force && MAC && Date.now() - macAt < 3 * 36e5) return; try { MAC = await jget('data/macro.json?t=' + Math.floor(Date.now() / 18e5), 15000, { cache: 'no-store' }); macAt = Date.now(); IDB.set('mac', MAC); if (view === 'market') softRender(); } catch (e) { } }
-function macroRows() {
-  const rows = [['미 2년물 금리', 'T2Y', '%p'], ['미 3개월물 금리', 'T3M', '%p'], ['하이일드 스프레드', 'BAMLH0A0HYM2', '%p'], ['10년 실질금리', 'DFII10', '%p'], ['금융여건 NFCI', 'NFCI', ''], ['신규 실업수당', 'ICSA', 'k'], ['실업률', 'UNRATE', '%p']];
+function macroRows(ids) {
+  const rows = [['미 2년물 금리', 'T2Y', '%p'], ['미 3개월물 금리', 'T3M', '%p'], ['하이일드 스프레드', 'BAMLH0A0HYM2', '%p'], ['10년 실질금리', 'DFII10', '%p'], ['금융여건 NFCI', 'NFCI', ''], ['신규 실업수당', 'ICSA', 'k'], ['실업률', 'UNRATE', '%p']].filter(r => ids.includes(r[1]));
   const last = (s, back) => { const cut = new Date(Date.parse(s.d.at(-1)) - back * 864e5).toISOString().slice(0, 10); for (let i = s.d.length - 1; i >= 0; i--) if (s.d[i] <= cut) return s.v[i]; return null; };
   const out = rows.map(([nm, id, u]) => {
     const s = MAC && MAC.series && MAC.series[id]; if (!s) return `<tr><td>${esc(nm)}</td><td class="n muted" colspan="4">확인 불가</td></tr>`;
     const v = s.v.at(-1), b = last(s, 91), d = b == null ? null : v - b, fm = x => u === 'k' ? Math.round(x / 1000) + '천' : x.toFixed(2);
     return `<tr class="click" data-dt="mac:${id}"><td>${esc(nm)}</td><td class="n">${fm(v)}</td><td class="n muted" colspan="2">${esc(s.d.at(-1).slice(5))} 기준</td><td class="n ${cls(d)}">${d == null ? '–' : (d >= 0 ? '+' : '') + (u === 'k' ? Math.round(d / 1000) + '천' : d.toFixed(2))}</td></tr>`;
   }).join('');
-  return '<tr class="grp"><td colspan="5">금리·경제(발표일 기준)</td></tr>' + out;
+  return out;
 }
 async function loadCal(force) { if (!force && CAL && Date.now() - calAt < 6 * 36e5) return; try { CAL = await jget('data/calendar.json?t=' + Math.floor(Date.now() / 6e5), 8000, { cache: 'no-store' }); calAt = Date.now(); IDB.set('cal', CAL); if (view === 'market' || view === 'stock') softRender(); } catch (e) { } }
 // 지난 일정의 결과: 경제 발표일의 시장 반응(가격 자료로 계산), 관심종목 실적의 예상 대비·주가 반응(수집된 과거 발표)

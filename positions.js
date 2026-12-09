@@ -205,7 +205,7 @@ const freshSpot = (sym, asof) => { const p = PX[sym]; return p && p.c.length && 
 function posCard(sym) {
   const name = posFile(sym), d = POS[name]; loadPos(name);
   if (!d) return `<div class="card"><h2>포지션·수급 <span class="muted small">불러오는 중</span></h2><p class="muted small">자료를 불러오는 중입니다…</p></div>`;
-  if (d.missing) return `<div class="card"><h2>포지션·수급 <span class="muted small">자료 없음</span></h2><p class="muted small" style="margin:0">이 종목은 수집 목록(data/universe.json) 밖이거나 아직 수집 전입니다. 목록 밖 종목은 자료를 받지 않습니다.</p></div>`;
+  if (d.missing) return `<div class="card"><h2>포지션·수급 <span class="muted small">자료 없음</span></h2><p class="muted small" style="margin:0">새로 추가한 미국 종목은 다음 수집(미국 장 마감 뒤 하루 1회)부터 표시됩니다. 한국 종목·지수는 옵션 자료가 없습니다.</p></div>`;
   if (isKR(sym)) return krCard(sym, d);
   const body = c => c.replace(/^<div class="card"><h2>[\s\S]*?<\/h2>/, '').replace(/<\/div>$/, '');   // 카드의 제목을 뺀 속 내용
   const today = new Date().toISOString().slice(0, 10), rows = d.em ? (d.em.rows || []).filter(r => r[0] >= today) : [], wk = rows.find(r => daysLeft(r[0]) >= 25) || rows.at(-1), nx = d.earn && d.earn.next;

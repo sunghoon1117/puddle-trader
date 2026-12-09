@@ -19,3 +19,8 @@ namespace_id = "1001"
 # 요청·오류 기록(무료 한도 안, 대시보드 Workers Logs 에서 확인)
 [observability]
 enabled = true
+
+# 사용자가 추가한 종목 등록부(옵션·수급 수집 대상). 만들기: npx wrangler kv namespace create TRACK → 출력된 id 를 아래에 넣기
+# [[kv_namespaces]]
+# binding = "TRACK"
+# id = "여기에 id"

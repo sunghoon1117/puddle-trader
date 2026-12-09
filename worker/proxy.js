@@ -54,13 +54,22 @@ async function handle(req, env) {
     const u = new URL(req.url), origin = req.headers.get('origin') || '', allowed = okOrigin(origin, env);
     const H = { 'content-type': 'application/json; charset=utf-8', ...SEC_HEADERS, vary: 'origin', ...(allowed ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET' } : {}) };
     const reply = (body, status = 200, maxAge = 0) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { ...H, 'cache-control': maxAge ? 'public, max-age=' + maxAge : 'no-store' } });
-    if (!['/api/batch', '/api/ext', '/api/news', '/api/chart', '/api/search', '/api/fund'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
+    if (!['/api/batch', '/api/ext', '/api/news', '/api/chart', '/api/search', '/api/fund', '/api/track', '/api/tracked'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
     if (!allowed) return reply({ error: 'forbidden' }, 403);   // 앱 주소·로컬 개발만 허용
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     if (req.method !== 'GET') return reply({ error: 'method not allowed' }, 405);
     if (env.RL) {   // 접속 IP 당 1분 요청 수 제한(Cloudflare 위치별 근사치). 앱의 정상 사용(장중 분당 약 10회, 전체 새로고침 약 50회)보다 넉넉하게
       const { success } = await env.RL.limit({ key: req.headers.get('cf-connecting-ip') || 'x' });
       if (!success) return reply({ error: 'too many requests' }, 429);
+    }
+    if (u.pathname === '/api/track' || u.pathname === '/api/tracked') {   // 사용자가 추가한 미국 종목을 옵션·수급 수집 대상으로 등록(KV, 30일 뒤 자동 만료) / 수집기가 목록을 읽음
+      if (!env.TRACK) return reply({ error: 'unavailable' }, 503);
+      if (u.pathname === '/api/tracked') { const l = await env.TRACK.list({ prefix: 't:', limit: 60 }); return reply({ items: l.keys.map(k => k.name.slice(2)) }); }
+      const s = (u.searchParams.get('s') || '').toUpperCase();
+      if (!/^[A-Z]{1,5}(-[A-Z])?$/.test(s)) return reply({ error: 'bad symbol' }, 400);   // 미국 보통주·ETF 형태만(지수·환율·한국 종목 제외)
+      if (!(await env.TRACK.get('t:' + s))) { const l = await env.TRACK.list({ prefix: 't:', limit: 60 }); if (l.keys.length >= 40) return reply({ error: 'full' }, 429); }   // 등록 종목은 최대 40개
+      await env.TRACK.put('t:' + s, String(Date.now()), { expirationTtl: 30 * 86400 });
+      return reply({ ok: true });
     }
     if (u.pathname === '/api/batch') {   // 여러 종목 최근 일봉(장중 잠정 포함)을 한 번에 — 앱이 장중에 주기적으로 호출
       const syms = (u.searchParams.get('s') || '').toUpperCase().split(',').map(s => s.trim()).filter(Boolean).slice(0, 30), rng = u.searchParams.get('range') || '5d';

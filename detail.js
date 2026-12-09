@@ -231,10 +231,12 @@ let qT; function qSearch(q) {
     catch (e) { el.innerHTML = (list(local) || '검색에 실패했습니다. 티커를 직접 추가할 수 있습니다.') + '<div style="margin-top:6px">' + direct + '</div>'; }
   }, 350);
 }
+// 미국 종목이면 서버의 옵션·수급 수집 대상에 등록(실패해도 앱 사용에는 영향 없음, 다음 수집부터 자료가 생김)
+function trackSym(sym) { if (/^[A-Z]{1,5}(-[A-Z])?$/.test(sym) && proxyBase()) fetch(proxyBase() + '/api/track?s=' + sym).catch(() => { }); }
 async function addWatch(sym, type, name) {
   sym = String(sym || '').trim().toUpperCase(); if (!/^[A-Z0-9.^=-]{1,12}$/.test(sym)) return;
   if (!S.watch.find(x => x.sym === sym)) { const lev = LEV_GUESS[sym] || (/\.K[SQ]$/.test(sym) && /레버리지|인버스2X/.test(name || '') ? 2 : 1), w = { sym, lev, type: type || (lev > 1 ? 'etf' : 'stock'), beta: 1 }; if (isKR(sym) || /[가-힣]/.test(name || '')) w.name = name || sym; S.watch.push(w); }
-  curSym = sym; save(); closeModal(); view = 'stock'; render(); setStatus(sym + ' 이력 수집 중…'); await syncLive([sym]); setStatus(''); recompute(); render(); maybeBacktest(true); ensureFundRaw(sym);
+  trackSym(sym); curSym = sym; save(); closeModal(); view = 'stock'; render(); setStatus(sym + ' 이력 수집 중…'); await syncLive([sym]); setStatus(''); recompute(); render(); maybeBacktest(true); ensureFundRaw(sym);
 }
 
 /* ───────── 넓은 표(6열↑)는 좁은 화면에서 카드형으로 보이게 라벨을 붙인다 ───────── */

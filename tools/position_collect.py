@@ -645,6 +645,16 @@ def main():
     uni = load(os.path.join(DATA, "universe.json"), {"watch": []})
     us = [w for w in uni["watch"] if "." not in w["sym"]]
     us += [{"sym": s, "lev": 1, "type": "stock", "beta": 1} for s in uni.get("pos_extra", []) if s not in {w["sym"] for w in us}]   # 앱 기본 목록 밖이지만 자주 추가하는 종목(옵션·수급 자료만 수집, 점수·검증 대상 아님)
+    try:   # 사용자가 앱에서 추가한 종목(워커 등록부, 30일 유지). 실패해도 기존 수집은 계속
+        live = json.loads(get(SITE + "/data/live.json", "site", 15))["live"] if SITE else load(os.path.join(DATA, "live.json"), {}).get("live", "")
+        req = urllib.request.Request(live.rstrip("/") + "/api/tracked", headers={**UA, "Origin": "https://sunghoon1117.github.io"})
+        have = {w["sym"] for w in us}
+        for s in json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf8")).get("items", [])[:40]:
+            if re.fullmatch(r"[A-Z]{1,5}(-[A-Z])?", s) and s not in have:
+                us.append({"sym": s, "lev": 1, "type": "stock", "beta": 1}); have.add(s)
+        print("사용자 추가 종목 포함:", len(us), "개")
+    except Exception as e:
+        print("사용자 추가 종목 목록 실패(무시):", str(e)[:80])
     kr = [w for w in uni["watch"] if w["sym"].endswith((".KS", ".KQ"))]
     notes, files = [], []
 
