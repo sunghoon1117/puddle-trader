@@ -56,6 +56,26 @@ def bls():
     return out
 
 
+KEEP = re.compile(r"^(Core CPI|CPI|Core PPI|PPI|Non-Farm Employment Change|Unemployment Rate|JOLTS Job Openings|Federal Funds Rate|Core PCE Price Index|Advance GDP|Retail Sales|ISM (Manufacturing|Services) PMI)")
+
+
+def consensus(prev):
+    """시장 예상치(컨센서스): 공개 경제 달력 피드(faireconomy, 이번 주 분량·미국 중요 지표)에서 예상·이전 값을 받아 날짜별로 누적한다.
+    공식 자료가 아니라 외부 공개 피드이므로 하루 몇 번만 호출(2시간 이내 재호출 안 함)하고, 실패하면 이전 누적값을 유지한다. 실제 발표값은 여기서 받지 않는다(FRED 사용)."""
+    cons = dict(prev.get("cons") or {}); at = prev.get("cons_t", 0)
+    if time.time() - at < 2 * 3600:
+        return cons, at
+    req = urllib.request.Request("https://nfs.faireconomy.media/ff_calendar_thisweek.json", headers={"User-Agent": "Mozilla/5.0 (personal research; low frequency)"})
+    rows = json.loads(urllib.request.urlopen(req, timeout=30).read().decode("utf8"))
+    for r in rows:
+        if r.get("country") != "USD" or not KEEP.match(r.get("title", "")):
+            continue
+        d = r["date"][:10]                       # 피드의 날짜는 미국 동부시간 기준
+        cons.setdefault(d, {})[r["title"]] = {"f": r.get("forecast") or "", "p": r.get("previous") or ""}
+    keep = (dt.date.today() - dt.timedelta(days=120)).isoformat()
+    return {d: v for d, v in cons.items() if d >= keep}, int(time.time())
+
+
 def main():
     events, notes = [], []
     for name, fn in (("FOMC", fomc), ("BLS", bls)):
@@ -64,7 +84,7 @@ def main():
         except Exception as e:
             notes.append(f"{name} 수집 실패: {str(e)[:60]}")
     now = dt.datetime.now(KST).date()
-    lo, hi = (now - dt.timedelta(days=3)).isoformat(), (now + dt.timedelta(days=75)).isoformat()
+    lo, hi = (now - dt.timedelta(days=30)).isoformat(), (now + dt.timedelta(days=75)).isoformat()
     events = sorted([e for e in events if lo <= e["d"] <= hi], key=lambda e: (e["d"], e["t"]))
     prev = []
     try:
@@ -73,7 +93,16 @@ def main():
         pass
     if not events and prev:                      # 수집이 전부 실패하면 이전 값 유지
         events = prev
-    json.dump({"updated": int(time.time()), "events": events, "notes": notes}, open(OUT, "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
+    cons, cons_t = {}, 0
+    try:
+        pv = json.load(open(OUT, encoding="utf8"))
+    except Exception:
+        pv = {}
+    try:
+        cons, cons_t = consensus(pv)
+    except Exception as e:
+        notes.append("예상치 수집 실패: " + str(e)[:60]); cons, cons_t = pv.get("cons") or {}, pv.get("cons_t", 0)
+    json.dump({"updated": int(time.time()), "events": events, "cons": cons, "cons_t": cons_t, "notes": notes}, open(OUT, "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
     print(f"캘린더 {len(events)}건 {notes}")
 
 

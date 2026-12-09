@@ -395,6 +395,7 @@ def option_flows(ch, picks, rate, oi=None):
     s, asof = ch["spot"], ch["asof"]
     live = [e for e in sorted(ch["exp"]) if e > asof]
     total, per, oi_all, oi_ok, oi_alt = {}, {}, 0, 0, 0
+    prem = [0.0, 0.0, 0.0, 0.0]     # 프리미엄 합계(달러): 콜 전체·풋 전체·콜 30일 이내·풋 30일 이내 = 호가 중간값 × 미결제약정 × 100
     two_all, two_diff = 0, 0        # OCC 와 Nasdaq 호가표의 미결제약정 대조(현재가 ±20%)
     for e in live:
         t = max((e - asof).days, 0.5) / 365
@@ -415,6 +416,12 @@ def option_flows(ch, picks, rate, oi=None):
             if occ is not None and abs(k / s - 1) <= 0.2:
                 two_all += coi + poi
                 two_diff += abs(c["oi"] - coi) + abs(p["oi"] - poi)
+            mc, mp = mid(c["bid"], c["ask"]), mid(p["bid"], p["ask"])
+            near = (e - asof).days <= 30
+            if mc and mc > 0:
+                prem[0] += mc * coi * 100; prem[2] += mc * coi * 100 if near else 0
+            if mp and mp > 0:
+                prem[1] += mp * poi * 100; prem[3] += mp * poi * 100 if near else 0
             oi_all += coi + poi
             oi_ok += coi + poi if iv else 0
             oi_alt += coi + poi if alt else 0
@@ -434,7 +441,7 @@ def option_flows(ch, picks, rate, oi=None):
     if not total:
         raise RuntimeError("거래량·감마 자료 없음")
     return {"asof": asof.isoformat(), "spot": s, "cover": round(oi_ok / oi_all, 3) if oi_all else 0, "alt": round(oi_alt / oi_all, 3) if oi_all else 0,
-            "oiDiff": round(two_diff / two_all, 4) if two_all else None,
+            "oiDiff": round(two_diff / two_all, 4) if two_all else None, "prem": [round(x / 1e6, 2) for x in prem],
             "expiries": [{"d": d, "rows": pack(per[d])} for d in picks if per.get(d)], "all": pack(total)}
 
 
@@ -507,6 +514,15 @@ def usable_flow(new, prev):
     if prev and prev.get("cover", 0) >= 0.8 and (dt.date.fromisoformat(new["asof"]) - dt.date.fromisoformat(prev["asof"])).days <= 4 and vol(new) < 0.15 * vol(prev):
         return False
     return True
+
+
+def record_prem(cur, fl):
+    """콜·풋 프리미엄 합계(백만 달러) 일별 기록 [기준일, 기준가, 콜 전체, 풋 전체, 콜 30일, 풋 30일] — 오늘부터 쌓이는 기록"""
+    if not fl or not fl.get("prem") or not fl.get("spot"):
+        return
+    log = [r for r in cur.get("premLog", []) if r[0] != fl["asof"]]
+    log.append([fl["asof"], round(fl["spot"], 2)] + fl["prem"])
+    cur["premLog"] = log[-400:]
 
 
 def record_walls(cur, o, today):
@@ -700,6 +716,7 @@ def main():
             fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, oi))
             if usable_flow(fl, cur.get("flow")):
                 cur["flow"] = fl
+                record_prem(cur, fl)
                 em = run(f"{s} 예상 범위", lambda: expected_move(ch))
                 if em:
                     cur["em"] = em

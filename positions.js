@@ -202,6 +202,18 @@ function earnList(days) {   // 관심종목의 다가오는 실적 발표
 /* ───────── 종목 탭 카드 ───────── */
 // 앱의 시세가 옵션 자료 기준일보다 오래됐으면 쓰지 않는다(자료에 담긴 기준 가격을 사용)
 const freshSpot = (sym, asof) => { const p = PX[sym]; return p && p.c.length && (!asof || p.d.at(-1) >= asof) ? p.c.at(-1) : (asof ? null : priceOf(sym)); };
+/* 콜·풋 프리미엄 합계: 호가 중간값 × 미결제약정 × 100 을 모두 더한 돈의 크기(백만 달러). 콜·풋 어느 쪽에 돈이 더 몰렸는지 보는 참고 지표(산 쪽인지 판 쪽인지는 알 수 없음). 기록은 수집을 시작한 날부터 쌓인다 */
+function premBlock(d) {
+  const f = d.flow, p = f && f.prem; if (!p) return '';
+  const fm = v => v >= 1000 ? '$' + (v / 1000).toFixed(2) + 'B' : '$' + Math.round(v) + 'M', ratio = (a, b) => a > 0 ? (b / a).toFixed(2) : '–', log = (d.premLog || []).filter(r => r.length >= 6);
+  let svg = '';
+  if (log.length >= 2) {
+    const W = 300, H = 70, xs = i => 4 + i * (W - 8) / (log.length - 1), all = log.flatMap(r => [r[2], r[3]]), lo = Math.min(...all), hi = Math.max(...all), ys = v => H - 6 - (v - lo) / ((hi - lo) || 1) * (H - 12);
+    const line = (k, cl) => `<polyline fill="none" stroke="var(${cl})" stroke-width="2" points="${log.map((r, i) => xs(i).toFixed(1) + ',' + ys(r[k]).toFixed(1)).join(' ')}"/>`;
+    svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="콜·풋 프리미엄 합계 추이">${line(2, '--good')}${line(3, '--bad')}</svg><div class="small muted">${esc(log[0][0].slice(5))} ~ ${esc(log.at(-1)[0].slice(5))} · 초록 콜 · 빨강 풋(전체 만기)</div>`;
+  }
+  return `<h3>콜·풋 프리미엄 합계 <span class="muted small">${esc(f.asof)} · 전체 만기</span></h3><dl class="kv"><dt>콜 프리미엄</dt><dd><b>${fm(p[0])}</b> <span class="muted small">30일 이내 ${fm(p[2])}</span></dd><dt>풋 프리미엄</dt><dd><b>${fm(p[1])}</b> <span class="muted small">30일 이내 ${fm(p[3])}</span></dd><dt>풋 ÷ 콜</dt><dd><b>${ratio(p[0], p[1])}</b> <span class="muted small">30일 이내 ${ratio(p[2], p[3])}</span></dd></dl>${svg}<p class="small muted" style="margin:6px 0 0">옵션 가격(프리미엄) × 미결제약정의 합입니다. 돈이 콜·풋 어디에 쏠렸는지 보는 참고용이며, 매수·매도 방향은 알 수 없습니다. 추이는 수집을 시작한 날부터 쌓입니다.</p>`;
+}
 function posCard(sym) {
   const name = posFile(sym), d = POS[name]; loadPos(name);
   if (!d) return `<div class="card"><h2>포지션·수급 <span class="muted small">불러오는 중</span></h2><p class="muted small">자료를 불러오는 중입니다…</p></div>`;
@@ -213,7 +225,7 @@ function posCard(sym) {
   const range = d.em ? `${staleNote(d.t)}${emBlock(d.em, nx ? nx.d : null)}` : '', earn = earnCard(sym, d);
   let h = earn ? `<div class="card"><h2>실적·예상 범위 <span class="muted small">${esc(sum || '참고')}</span></h2>${body(earn)}${range ? '<h3>만기별 예상 범위 <span class="muted small">옵션 가격 기준</span></h3>' + range : ''}</div>`
     : range ? `<div class="card"><h2>만기별 예상 범위 <span class="muted small">${esc(sum || '옵션 가격 기준')}</span></h2>${range}</div>` : '';
-  if (d.opt) { const w = d.opt.walls || {}, c = w.call && w.call[0], p = w.put && w.put[0]; h += `<div class="card"><h2>옵션 포지션 <span class="muted small">${c && p ? `전체 만기 최다: 콜 ${nf(c[0])} · 풋 ${nf(p[0])}` : '행사가별 그래프'}</span></h2>${staleNote(d.t)}${optBlock('s:' + sym, d.opt, { flow: d.flow, spot: freshSpot(sym, d.flow && d.flow.asof) })}</div>`; }
+  if (d.opt) { const w = d.opt.walls || {}, c = w.call && w.call[0], p = w.put && w.put[0]; h += `<div class="card"><h2>옵션 포지션 <span class="muted small">${c && p ? `전체 만기 최다: 콜 ${nf(c[0])} · 풋 ${nf(p[0])}` : '행사가별 그래프'}</span></h2>${staleNote(d.t)}${optBlock('s:' + sym, d.opt, { flow: d.flow, spot: freshSpot(sym, d.flow && d.flow.asof) })}${premBlock(d)}</div>`; }
   const lev = levCard(sym), flow = flowCard(sym, d);
   return h + (flow && lev ? flow.replace(/<\/div>$/, '<h3>레버리지 ETF 쏠림</h3>' + body(lev) + '</div>') : flow || lev);
 }

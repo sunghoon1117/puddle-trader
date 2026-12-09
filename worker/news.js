@@ -46,8 +46,9 @@ export function pickNews(items, opt) {
 }
 
 // 연준 공식 발표(press_all.xml): 매체가 아니라 공식 자료라 선별 없이 최근 것만
+const FED_KEEP = /FOMC|monetary policy|federal funds|discount rate|minutes|projections|balance sheet|Chair|Governor|speech|testimony|stress test|inflation|interest rate/i, FED_SKIP = /application|enforcement|approval of|termination|consent order|merger|penalty/i;
 export function pickOfficial(items, now, days = 7, limit = 3) {
-  return items.filter(x => x.t <= now + 600 && now - x.t <= days * 86400 && /^https:\/\/www\.federalreserve\.gov\//.test(x.link)).sort((a, b) => b.t - a.t).slice(0, limit).map(x => ({ title: x.title, link: x.link, src: '연준 공식', t: x.t, n: 1 }));
+  return items.filter(x => FED_KEEP.test(x.title) && !FED_SKIP.test(x.title) && x.t <= now + 600 && now - x.t <= days * 86400 && /^https:\/\/www\.federalreserve\.gov\//.test(x.link)).sort((a, b) => b.t - a.t).slice(0, limit).map(x => ({ title: x.title, link: x.link, src: '연준 공식', t: x.t, n: 1 }));
 }
 
 // 종목 기사인지: 제목에 종목 이름(한국) 또는 티커·회사 이름의 첫 낱말(미국)이 들어 있어야 한다. 시장 전체 기사와 다른 종목 기사를 거른다

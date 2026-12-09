@@ -24,3 +24,7 @@ enabled = true
 [[kv_namespaces]]
 binding = "TRACK"
 id = "4634210694da4f83952c5c216c095400"
+
+# 뉴스 제목 번역(Workers AI, 무료 한도 안)
+[ai]
+binding = "AI"

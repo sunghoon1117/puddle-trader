@@ -935,7 +935,7 @@ function vMarket() {
   const mrow = ([nm, s, v]) => v ? `<tr class="click" data-dt="px:${esc(s)}"><td>${esc(nm)}</td><td class="n">${v.last >= 1000 ? v.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.last.toFixed(2)}</td>${[v.d1, v.m1, v.m3].map(x => `<td class="n ${cls(x)}">${v.y ? (x >= 0 ? '+' : '') + x.toFixed(2) + '%p' : F.pct(x)}</td>`).join('')}</tr>` : '';
   const mt = mktTable(), pick = ss => mt.filter(r => ss.includes(r[1])).map(mrow).join('');
   const panel = (title, body) => `<section class="mk3"><h3>${title}</h3><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
-  let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><div class="mk3s">${panel('주가·변동성', pick(['^KS11', '^KQ11', 'SPY', 'QQQ', 'IWM', '^SOX', '^VIX']))}${panel('금리·채권', pick(['^TNX', '^FVX']) + macroRows(['T2Y', 'T3M', 'DFII10', 'BAMLH0A0HYM2']))}${panel('원자재·경제', pick(['CL=F', 'GC=F', 'HG=F']) + macroRows(['NFCI', 'ICSA', 'UNRATE']) + mgRow)}</div></div>`;
+  let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><p class="small muted mk3hint">좌우로 넘겨 보세요 · 주가·변동성 / 금리·채권 / 원자재·경제</p><div class="mk3s">${panel('주가·변동성', pick(['^KS11', '^KQ11', 'SPY', 'QQQ', 'IWM', '^SOX', '^VIX']))}${panel('금리·채권', pick(['^TNX', '^FVX']) + macroRows(['T2Y', 'T3M', 'DFII10', 'BAMLH0A0HYM2']))}${panel('원자재·경제', pick(['CL=F', 'GC=F', 'HG=F']) + macroRows(['NFCI', 'ICSA', 'UNRATE']) + mgRow)}</div></div>`;
   h += newsMarketCard() + ctaCard() + calCard();
   el.innerHTML = h; foldCards(el);
 }
@@ -970,12 +970,20 @@ function ecoResult(title, date) {
   const before = (() => { let k = i; while (k >= 0 && S0.d[k] > new Date(Date.parse(date) - 30 * 864e5).toISOString().slice(0, 10)) k--; return k >= 0 ? v[k] : null; })();
   return `정책금리 상단 ${v[i].toFixed(2)}%` + (before == null ? '' : v[i] === before ? ' (변동 없음)' : ` (직전 ${before.toFixed(2)}% → ${v[i] > before ? '인상' : '인하'})`);
 }
+// 시장 예상치(컨센서스): 외부 공개 달력 피드에서 받아 날짜별로 쌓아 둔 값(data/calendar.json 의 cons). 공식 자료가 아니므로 ‘예상’으로만 표시
+const CONS_SPEC = [['소비자물가', [['CPI y/y', 'CPI 전년'], ['CPI m/m', '전월'], ['Core CPI y/y', '근원 전년']]], ['생산자물가', [['PPI m/m', 'PPI 전월'], ['Core PPI m/m', '근원 전월']]], ['고용보고서', [['Non-Farm Employment Change', '비농업'], ['Unemployment Rate', '실업률']]], ['구인', [['JOLTS Job Openings', '구인']]], ['FOMC', [['Federal Funds Rate', '정책금리']]]];
+function consLine(title, etDay) {
+  const day = CAL && CAL.cons && CAL.cons[etDay], sp = CONS_SPEC.find(x => title.includes(x[0])); if (!day || !sp) return '';
+  const parts = sp[1].filter(([k]) => day[k] && day[k].f).map(([k, n]) => `${n} ${day[k].f}${day[k].p ? ' (이전 ' + day[k].p + ')' : ''}`);
+  return parts.length ? '시장 예상 ' + parts.join(' · ') : '';
+}
 function pastRows(today) {
   const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), from = day(21), fromE = day(60);
   const eco = (CAL && CAL.events || []).filter(e => e.d < today && e.d >= from && e.et).map(e => {
     const dd = String(e.et).slice(0, 10), mv = [['SPY', 'S&P500'], ['QQQ', '나스닥'], ['^TNX', '10년물']].map(([s, n]) => { const v = dayMove(s, dd); return v == null ? '' : `${n} ${s === '^TNX' ? (v >= 0 ? '+' : '') + v.toFixed(2) + '%p' : F.pct(v)}`; }).filter(Boolean);
     const res = ecoResult(e.title, dd);
-    return { d: e.d, t: e.t, title: e.title, sub: res || '실제 발표값을 아직 받지 못했습니다(공식 자료 갱신 대기)', sub2: mv.length ? '발표일 시장 ' + mv.join(' · ') : '', tag: '' };
+    const cl = consLine(e.title, dd);
+    return { d: e.d, t: e.t, title: e.title, sub: (cl ? cl + ' → ' : '') + (res ? '실제 ' + res : '실제 발표값을 아직 받지 못했습니다'), sub2: mv.length ? '발표일 시장 ' + mv.join(' · ') : '', tag: '' };
   });
   const er = [], ln = x => `${x.d.slice(5)} EPS ${x.eps}(예상 ${x.est}, ${x.surprise >= 0 ? '+' : ''}${x.surprise}%)${x.move != null ? ' 주가 ' + F.pct(x.move) : ''}`;
   for (const w of S.watch) { if (w.sym.includes('.')) continue; const n = posFile(w.sym); loadPos(n); const p = POS[n] && POS[n].earn && POS[n].earn.past; if (!p) continue; const k = p.findIndex(x => x.d < today && x.d >= fromE); if (k < 0) continue; const x = p[k];
@@ -985,7 +993,7 @@ function pastRows(today) {
 const IG_WEEKEND_URL = 'https://www.ig.com/en/indices/markets-indices/weekend-us-tech-100-e1';   // 증권사 CFD 상품 페이지(무료 공식 시세가 없어 링크로만 연결)
 function calCard() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), end = new Date(Date.now() + 14 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
-  const ev = (CAL && CAL.events || []).filter(e => e.d >= today && e.d <= end).map(e => ({ d: e.d, t: e.t, title: e.title, sub: e.src + ' · ' + e.et, tag: pill(e.imp, e.imp === '높음' ? 'warn' : 'mut') }));
+  const ev = (CAL && CAL.events || []).filter(e => e.d >= today && e.d <= end).map(e => ({ d: e.d, t: e.t, title: e.title, sub: e.src + ' · ' + e.et, sub2: consLine(e.title, String(e.et).slice(0, 10)), tag: pill(e.imp, e.imp === '높음' ? 'warn' : 'mut') }));
   const er = earnList(30).map(x => ({ d: x.d, t: x.time === 'pre' ? '장전' : x.time === 'post' ? '장후' : '', title: x.s + ' 실적 발표', sub: '미국 날짜', tag: pill(x.src === 'calendar' ? '일정 등록' : '추정', x.src === 'calendar' ? 'good' : 'warn'), go: x.s }));
   const all = ev.concat(er).sort((a, b) => a.d.localeCompare(b.d)), wt = etNow(), weekend = wt.wd === 6 || wt.wd === 0 || (wt.wd === 5 && wt.mins >= 960);
   const past = pastRows(today), igRow = weekend ? `<a class="evrow" href="${IG_WEEKEND_URL}" target="_blank" rel="noopener noreferrer"><span class="evd"><b>주말</b><span class="small muted">${wt.wd === 6 ? '토' : wt.wd === 0 ? '일' : '금 밤'}</span></span><span class="evt">주말 나스닥 보기(IG ‘Weekend US Tech 100’)<span class="small muted">미국 정규장이 닫힌 동안의 증권사 시세 · 새 창 · 참고용 링크</span></span>${pill('링크', 'mut')}</a>` : '';

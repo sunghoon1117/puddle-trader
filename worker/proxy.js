@@ -54,13 +54,22 @@ async function handle(req, env) {
     const u = new URL(req.url), origin = req.headers.get('origin') || '', allowed = okOrigin(origin, env);
     const H = { 'content-type': 'application/json; charset=utf-8', ...SEC_HEADERS, vary: 'origin', ...(allowed ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET' } : {}) };
     const reply = (body, status = 200, maxAge = 0) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { ...H, 'cache-control': maxAge ? 'public, max-age=' + maxAge : 'no-store' } });
-    if (!['/api/batch', '/api/ext', '/api/news', '/api/chart', '/api/search', '/api/fund', '/api/track', '/api/tracked'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
+    if (!['/api/batch', '/api/ext', '/api/news', '/api/chart', '/api/search', '/api/fund', '/api/track', '/api/tracked', '/api/tr'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
     if (!allowed) return reply({ error: 'forbidden' }, 403);   // 앱 주소·로컬 개발만 허용
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     if (req.method !== 'GET') return reply({ error: 'method not allowed' }, 405);
     if (env.RL) {   // 접속 IP 당 1분 요청 수 제한(Cloudflare 위치별 근사치). 앱의 정상 사용(장중 분당 약 10회, 전체 새로고침 약 50회)보다 넉넉하게
       const { success } = await env.RL.limit({ key: req.headers.get('cf-connecting-ip') || 'x' });
       if (!success) return reply({ error: 'too many requests' }, 429);
+    }
+    if (u.pathname === '/api/tr') {   // 뉴스 제목 영→한 번역(Cloudflare Workers AI 무료 한도 안, 같은 제목은 하루 동안 캐시). 제목 최대 8개·각 200자
+      if (!env.AI) return reply({ error: 'unavailable' }, 503);
+      const qs = u.searchParams.getAll('q').slice(0, 8).map(s => s.slice(0, 200).trim()).filter(Boolean); if (!qs.length) return reply({ items: [] });
+      const out = await Promise.all(qs.map(async s => {
+        const key = new Request('https://tr.cache.invalid/' + encodeURIComponent(s)), hit = await caches.default.match(key); if (hit) return hit.text();
+        try { const r = await env.AI.run('@cf/meta/m2m100-1.2b', { text: s, source_lang: 'english', target_lang: 'korean' }), v = String(r && r.translated_text || '').slice(0, 300); if (v) await caches.default.put(key, new Response(v, { headers: { 'cache-control': 'max-age=86400' } })); return v; } catch (e) { return ''; }
+      }));
+      return reply({ items: out }, 200, 3600);
     }
     if (u.pathname === '/api/track' || u.pathname === '/api/tracked') {   // 사용자가 추가한 미국 종목을 옵션·수급 수집 대상으로 등록(KV, 30일 뒤 자동 만료) / 수집기가 목록을 읽음
       if (!env.TRACK) return reply({ error: 'unavailable' }, 503);
@@ -127,6 +136,7 @@ async function handle(req, env) {
       if (!items) return reply({ error: 'upstream' }, 502);
       let got = pickNews(items, { ko, now, maxAgeH: 96, limit: 5, rel, loose: true });
       if (got.length < 3 && !ko && via === 'g') { try { const y = withDomainSource(await rss(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(sym)}&region=US&lang=en-US`, 600)); got = pickNews(items.concat(y), { ko, now, maxAgeH: 96, limit: 5, rel, loose: true }); } catch (e) { /* 구글 결과만 */ } }   // 기사가 적으면 야후 종목 헤드라인을 보탠다
+      if (got.length < 3) got = pickNews(items, { ko, now, maxAgeH: 168, limit: 5, rel, loose: true });   // 3개 미만이면 최근 7일까지 넓혀 기본 3~5개를 채운다
       return reply({ items: got, at: now, via }, 200, 300);
     }
     if (u.pathname === '/api/search') {   // 종목 검색(이름·티커) — 야후 검색 결과에서 주식·ETF만

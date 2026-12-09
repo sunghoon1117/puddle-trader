@@ -96,7 +96,7 @@ label.f{display:grid;gap:5px;font-size:.8rem;font-weight:600;color:var(--mut)}
 .mk .v .small{display:block;font-weight:600;font-size:.76rem}
 .mk .v .pill{white-space:normal;line-height:1.35}
 .mk.m3{grid-template-columns:repeat(3,minmax(0,1fr))}.mk.m3>div{padding:10px 10px 11px}.mk.m3 .v{font-size:1.04rem}
-.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .tile{display:block;text-align:left;border:0;background:var(--soft);border-radius:14px;padding:10px 12px;font:inherit;color:inherit;cursor:pointer;min-width:0}
 .tile span{display:block;font-size:.76rem;color:var(--mut);line-height:1.35}.tile b{display:block;font-size:1.3rem;line-height:1.3;margin:2px 0 0}
 
@@ -326,7 +326,10 @@ button,summary,.chip,.act{touch-action:manipulation}
 @media (prefers-reduced-motion:reduce){.iconbtn.spin svg{animation:none;opacity:.5}.ptr,.progress i{transition:none}}
 
 .newsrow{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;min-height:44px}.newsrow:last-of-type{border-bottom:0}.newsrow .nt{font-weight:600;line-height:1.45}.newsrow:hover .nt{color:var(--acc);text-decoration:underline}.newsh{margin:12px 0 2px;font-size:.9rem;color:var(--mut)}a.evrow{text-decoration:none}
-.tiles .tile:last-child:nth-child(odd){grid-column:1/-1}@media (min-width:1080px){.tiles .tile:last-child:nth-child(odd){grid-column:auto}}
+
 .mk3s{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}.mk3 h3{margin:4px 0 4px;font-size:.84rem;color:var(--acc)}.mk3 .tw{overflow-x:auto}
 @media (min-width:1080px){.mk3s{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.mk3 table{font-size:.74rem}.mk3 td,.mk3 th{padding-left:3px;padding-right:3px}}
 .newsrow a.nt{color:inherit;text-decoration:none}.newsrow .ntr{color:var(--acc);line-height:1.4}.newsrow .small a{color:var(--acc)}
+#v-market .tiles .tile{padding:9px 8px}#v-market .tiles .tile b{font-size:1.15rem}#v-market .tiles .tile span{font-size:.72rem}
+.mk3s{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin:0 -4px;padding:0 4px 6px;scrollbar-width:none}.mk3s::-webkit-scrollbar{display:none}.mk3{flex:0 0 94%;scroll-snap-align:start;min-width:0}.mk3hint{margin:0 0 4px}
+@media (min-width:1080px){.mk3s{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;overflow:visible;margin:0;padding:0}.mk3{flex:none}.mk3hint{display:none}}
