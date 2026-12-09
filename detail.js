@@ -111,7 +111,7 @@ function dtHTML(s) {
   if (s.cnnx && CNN && CNN.prev != null && n > 1 && Math.abs(CNN.prev - s.v[n - 2]) >= 1) h += `<div class="small muted">CNN 이 따로 알려 주는 전일 값은 ${F.n1(CNN.prev)} 으로, 위의 일별 기록(${F.n1(s.v[n - 2])})과 다릅니다. CNN 자료 안의 차이입니다.</div>`;
   if (s.cnnx && CNN) h += `<h3>구성 7요소 <span class="muted small">눌러서 설명 보기</span></h3>${Object.keys(CNN_PARTS).map(k => CNN.parts[k] ? `<button class="row small" data-dt="cnnp:${k}" style="padding:6px 0;width:100%;background:none;border:0;border-bottom:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer"><span style="flex:1">${esc(CNN_PARTS[k])}</span><b>${CNN.parts[k].score.toFixed(1)}</b>${pill(CNN_KO[CNN.parts[k].rating] || CNN.parts[k].rating, CNN.parts[k].score >= 55 ? 'good' : CNN.parts[k].score <= 45 ? 'bad' : 'mut')}</button>` : '').join('')}`;
   const rows = Math.min(10, n); h += `<h3>최근 ${rows}개 값</h3><div class="tw"><table><thead><tr><th>날짜</th><th class="n">값</th><th class="n">직전 대비</th></tr></thead><tbody>${Array.from({ length: rows }, (_, k) => n - 1 - k).map(i => `<tr><td>${esc(s.d[i])}</td><td class="n">${dtFmt(s, s.v[i])}</td><td class="n ${i > 0 ? dtCls(s, s.v[i], s.v[i - 1]) : ''}">${i > 0 ? dtDiff(s, s.v[i], s.v[i - 1]) : '–'}</td></tr>`).join('')}</tbody></table></div>`;
-  if (s.src) h += `<p class="small muted" style="margin:0">출처: ${esc(s.src)} · 과거 흐름은 미래를 보장하지 않습니다.</p>`;
+  if (s.src) h += `<p class="small muted" style="margin:0">출처: ${esc(s.src)}</p>`;
   return h;
 }
 const CNN_PART_DESC = {
@@ -121,7 +121,7 @@ const CNN_PART_DESC = {
 };
 function dtCnnPart(k) {
   const p = CNN && CNN.parts[k]; if (!p) return `<h2>상세</h2><div class="empty">값이 없습니다.</div><button class="btn" data-close>닫기</button>`;
-  return `<h2>${esc(CNN_PARTS[k])} <button class="btn sm" data-close>닫기</button></h2><div style="font-size:2rem;font-weight:800">${p.score.toFixed(1)} ${pill(CNN_KO[p.rating] || p.rating, p.score >= 55 ? 'good' : p.score <= 45 ? 'bad' : 'mut')}</div><p class="small" style="margin:0">${esc(CNN_PART_DESC[k] || '')}</p><p class="small muted" style="margin:0">0=극단적 공포 · 100=극단적 탐욕. CNN은 요소별 과거 이력을 공개하지 않아 현재 값만 표시합니다.</p><button class="btn" data-dt="cnn">CNN 종합 지수 추이 보기</button>`;
+  return `<h2>${esc(CNN_PARTS[k])} <button class="btn sm" data-close>닫기</button></h2><div style="font-size:2rem;font-weight:800">${p.score.toFixed(1)} ${pill(CNN_KO[p.rating] || p.rating, p.score >= 55 ? 'good' : p.score <= 45 ? 'bad' : 'mut')}</div><p class="small" style="margin:0">${esc(CNN_PART_DESC[k] || '')}</p><p class="small muted" style="margin:0">0=극단적 공포 · 100=극단적 탐욕</p><button class="btn" data-dt="cnn">CNN 종합 지수 추이 보기</button>`;
 }
 /* ───────── 종목: 투자지표(PER 등) ───────── */
 const VAL_NAMES = { PeRatio: ['PER(주가수익비율)', '주가 ÷ 주당순이익(최근 12개월). 낮을수록 이익 대비 싸지만 업종·성장성에 따라 기준이 다릅니다.'], ForwardPeRatio: ['선행 PER', '야후가 제공하는 예상 이익 기준 PER. 추정치 오류가 있을 수 있어 참고만 하세요.'], PbRatio: ['PBR(주가순자산비율)', '주가 ÷ 주당순자산. 1 미만이면 장부가보다 싼 상태(자산형 업종에서 의미).'], PsRatio: ['PSR(주가매출비율)', '시가총액 ÷ 매출. 적자 성장주 비교에 쓰입니다.'], PegRatio: ['PEG', 'PER ÷ 이익성장률. 추정치 기반이라 참고만 하세요.'], EnterprisesValueEBITDARatio: ['EV/EBITDA', '기업가치(시총+순부채) ÷ 영업이익+감가상각. 부채 구조가 다른 기업 비교용.'], MarketCap: ['시가총액', '', ''], DilutedEPS: ['주당순이익(EPS, 12개월)', '', ''] };
@@ -165,7 +165,7 @@ function valCard(sym) {
   const sp = key => { try { const s = dtSeries(key); return s && s.v.length >= 3 ? s.v.slice(-48) : null; } catch (e) { return null; } };
   const row = (name, val, tone, note, dtk, spark) => { const tag = dtk ? 'button' : 'div'; return `<${tag}${dtk ? ' data-dt="' + esc(dtk) + '"' : ''} class="sig vrow"><span class="vr-n">${name}${dtk ? ' <span class="muted small">›</span>' : ''}</span><span class="vr-v">${val}</span><span class="vr-d">${note}</span><span class="vr-f">${spark ? wkSpark(spark, true, true) : ''}</span><span class="vr-t">${tone ? pill(tone[0], tone[1]) : ''}</span></${tag}>`; };
   const T = (v, good, bad, lowGood) => v == null || !isFinite(v) ? null : lowGood ? (v <= good ? ['기준 이하', 'mut'] : v >= bad ? ['기준 이상', 'mut'] : ['중간', 'mut']) : (v >= good ? ['기준 이상', 'mut'] : v <= bad ? ['기준 이하', 'mut'] : ['중간', 'mut']);   // 일반적 기준과의 위치일 뿐 좋고 나쁨의 판정이 아님(업종마다 다름)
-  let h = `<div class="card"><h2>투자지표 <span class="muted small">업종마다 기준이 다름 · 점수에는 반영하지 않는 참고 정보</span></h2>`;
+  let h = `<div class="card"><h2>투자지표 <span class="muted small">업종마다 기준이 다름</span></h2>`;
   const v = valCalc(sym);
   if (w.type === 'etf' && !v.has) return '';   // ETF 는 재무지표가 없다(가격 지표는 신호 근거·차트에 있음)
   if (!v.has) { h += `<p class="small muted" style="margin:10px 0 0">${proxyBase() ? '재무 데이터를 불러오는 중이거나, 이 종목은 야후에 재무 자료가 없습니다.' : '재무 데이터를 받을 실시간 워커 주소가 없어 표시하지 못했습니다.'}</p></div>`; return h; }
@@ -197,7 +197,7 @@ function valCard(sym) {
   h += row('순이익 증가율 (전년 대비)', pc(v.nig), T(v.nig, .1, 0), '', 'va:' + sym + ':NIG', sp('va:' + sym + ':NIG'));
   h += row('부채 ÷ 자기자본', v.de != null ? (v.de * 100).toFixed(0) + '%' : '–', T(v.de, 1, 2, true), v.netcash != null ? (v.netcash >= 0 ? '순현금 ' : '순부채 ') + bigU(Math.abs(v.netcash)) : '100% 이하 낮은 편 · 200%↑ 높은 편', 'va:' + sym + ':DE', sp('va:' + sym + ':DE'));
   h += '</details>';
-  h += `<p class="small muted" style="margin:10px 0 0">앱의 핵심 판단은 <b>영업현금흐름 기반 적정가·추세(200일선)·RSI</b>를 씁니다. PER·PBR 등은 일반 참고 지표이며, ‘양호·부담’ 표시는 통용되는 대략적 기준이라 <b>업종마다 다릅니다</b>. 야후 파이낸스 재무 자료(분기 갱신·지연·오류 가능) 기반이고 매수 점수에는 반영되지 않습니다.</p></div>`;
+  h += `<p class="small muted" style="margin:10px 0 0">업종마다 기준이 다릅니다. 야후 파이낸스 재무 자료 기준(지연·오류 가능).</p></div>`;
   return h;
 }
 
@@ -208,7 +208,7 @@ function signalCard(sym, sm) {
   for (const L of ['P', 'D']) for (const r of E.explain(Fx, L, prm)) { if (r.na || r.id.startsWith('man_')) continue; const o = by.get(r.id); if (!o || (r.on && !o.on)) by.set(r.id, r); }
   const all = [...by.values()], on = all.filter(r => r.on && r.type !== 'warn'), warn = all.filter(r => r.on && r.type === 'warn'), off = all.filter(r => !r.on && r.type !== 'warn');
   const li = r => `<div class="small" style="padding:3px 0"><span class="${r.type === 'warn' ? 'neg' : 'pos'}">●</span> ${esc(r.label)} <span class="muted">— ${esc(r.detail)}</span></div>`;
-  return `<div class="card"><h2>신호 근거 <span class="muted small">통합 ${lv.lens.C.score}점 · 추세 ${lv.lens.P.score} · 가치 ${lv.lens.D.score}</span></h2><div class="small b">켜진 신호 ${on.length}개</div>${on.map(li).join('') || '<div class="small muted">켜진 신호 없음</div>'}${warn.length ? '<div class="small b" style="margin-top:8px">주의</div>' + warn.map(li).join('') : ''}<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">아직 안 켜진 신호 ${off.length}개</summary>${off.map(r => `<div class="small muted" style="padding:2px 0">○ ${esc(r.label)} — ${esc(r.detail)}</div>`).join('')}</details><p class="small muted" style="margin:8px 0 0">점수는 확률이 아닙니다. 과거 검증에서 의미가 있었던 것은 신호가 처음 켜진 구간뿐입니다.</p>${sm ? `<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">이 종목의 과거 신호 성과: 60일 뒤 오름 ${F.p0(sm.h[60].win)} (아무 날 ${F.p0(sm.h[60].baseWin)})</summary><dl class="kv"><dt>신호 횟수</dt><dd>${esc(sm.n)}회</dd><dt>60일 평균 수익</dt><dd>${F.pct(sm.h[60].mean)} <span class="muted small">(아무 날 ${F.pct(sm.h[60].baseMean)})</span></dd><dt>120일 뒤 오름</dt><dd>${F.p0(sm.h[120].win)}</dd><dt>신호 후 60일 내 최대 낙폭(중앙값)</dt><dd class="neg">${F.pct(sm.mae)}</dd></dl><p class="small muted">상승 종목 위주의 과거 구간이라 실제보다 좋게 나올 수 있습니다.</p></details>` : ''}</div>`;
+  return `<div class="card"><h2>신호 근거 <span class="muted small">통합 ${lv.lens.C.score}점 · 추세 ${lv.lens.P.score} · 가치 ${lv.lens.D.score}</span></h2><div class="small b">켜진 신호 ${on.length}개</div>${on.map(li).join('') || '<div class="small muted">켜진 신호 없음</div>'}${warn.length ? '<div class="small b" style="margin-top:8px">주의</div>' + warn.map(li).join('') : ''}<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">아직 안 켜진 신호 ${off.length}개</summary>${off.map(r => `<div class="small muted" style="padding:2px 0">○ ${esc(r.label)} — ${esc(r.detail)}</div>`).join('')}</details>${sm ? `<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">이 종목의 과거 신호 성과: 60일 뒤 오름 ${F.p0(sm.h[60].win)} (아무 날 ${F.p0(sm.h[60].baseWin)})</summary><dl class="kv"><dt>신호 횟수</dt><dd>${esc(sm.n)}회</dd><dt>60일 평균 수익</dt><dd>${F.pct(sm.h[60].mean)} <span class="muted small">(아무 날 ${F.pct(sm.h[60].baseMean)})</span></dd><dt>120일 뒤 오름</dt><dd>${F.p0(sm.h[120].win)}</dd><dt>신호 후 60일 내 최대 낙폭(중앙값)</dt><dd class="neg">${F.pct(sm.mae)}</dd></dl></details>` : ''}</div>`;
 }
 
 /* ───────── 종목 추가(검색) ───────── */
@@ -281,7 +281,7 @@ function ddCard(sym) {
   <dl class="kv"><dt>현재가</dt><dd>${fmtPx(sym, last)}</dd><dt>52주 고점 (${esc(d[i52h])})</dt><dd>${fmtPx(sym, hi52)} · <b class="${cls(dd52)}">${F.pct(dd52)}</b></dd><dt>전고점 = 역대 최고 (${esc(d[ia])})</dt><dd>${fmtPx(sym, ath)} · <b class="${cls(ddA)}">${F.pct(ddA)}</b></dd><dt>전고점 이후</dt><dd>${ia === n - 1 ? '오늘이 신고가' : days(ia, n - 1).toLocaleString() + '일 경과'}</dd><dt>52주 저점 대비</dt><dd class="${cls(last / lo52 - 1)}">${F.pct(last / lo52 - 1)}</dd><dt>역대 최대 낙폭</dt><dd><b class="neg">${F.pct(mdd.depth)}</b>${mdd.pk != null && mdd.depth ? ` <span class="muted small">(${esc(d[mdd.pk])} → ${esc(d[mdd.tr])})</span>` : ''}</dd></dl>
   <div style="margin:10px 0 4px"><div class="small muted" style="display:flex;justify-content:space-between"><span>52주 저점 ${fmtPx(sym, lo52)}</span><span>52주 고점 ${fmtPx(sym, hi52)}</span></div><div class="bar"><i style="width:${Math.round(Math.min(1, Math.max(0, pos)) * 100)}%"></i></div><div class="small muted" style="margin-top:2px">52주 범위 안에서 ${Math.round(Math.min(1, Math.max(0, pos)) * 100)}% 위치</div></div>
   <div class="row" style="margin:8px 0"><button class="btn sm" data-dt="dd:${esc(sym)}">하락률 추이 보기</button></div>
-  ${top.length ? `<h3>과거 큰 하락 구간 (${w && w.lev > 1 ? '-30%' : '-15%'} 이상, 깊은 순)</h3><div class="tw"><table><thead><tr><th>고점일</th><th>바닥일</th><th class="n">하락</th><th class="n">회복</th></tr></thead><tbody>${top.map(e => `<tr><td>${esc(d[e.pk])}</td><td>${esc(d[e.tr])}</td><td class="n neg">${F.pct(e.depth, 0)}</td><td class="n">${e.rec == null ? '<span class="muted">진행 중</span>' : days(e.pk, e.rec).toLocaleString() + '일'}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="margin:6px 0 0">회복 = 고점에서 다시 그 가격으로 돌아오기까지 걸린 기간. 낙폭이 크다고 싸다는 뜻이 아닙니다. 회복하지 못한 종목·상장폐지 종목은 이 앱에 남아 있지 않아(생존편향) 실제보다 낙관적으로 보일 수 있습니다. 점수에는 반영하지 않는 참고 정보입니다.</p>` : '<p class="small muted" style="margin:0">기준 이상의 큰 하락 구간이 없었습니다.</p>'}</div>`;
+  ${top.length ? `<h3>과거 큰 하락 구간 (${w && w.lev > 1 ? '-30%' : '-15%'} 이상, 깊은 순)</h3><div class="tw"><table><thead><tr><th>고점일</th><th>바닥일</th><th class="n">하락</th><th class="n">회복</th></tr></thead><tbody>${top.map(e => `<tr><td>${esc(d[e.pk])}</td><td>${esc(d[e.tr])}</td><td class="n neg">${F.pct(e.depth, 0)}</td><td class="n">${e.rec == null ? '<span class="muted">진행 중</span>' : days(e.pk, e.rec).toLocaleString() + '일'}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="margin:6px 0 0">회복 = 고점 가격을 다시 되찾기까지 걸린 기간</p>` : '<p class="small muted" style="margin:0">기준 이상의 큰 하락 구간이 없었습니다.</p>'}</div>`;
 }
 
 /* ───────── 주요 뉴스(참고 정보, 점수·신호에는 쓰지 않음) ─────────
@@ -301,7 +301,7 @@ async function loadNews(key, path) {
 }
 const newsAgo = t => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 60 ? Math.max(1, m) + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : Math.floor(m / 1440) + '일 전'; };
 const newsRow = x => `<a class="newsrow" href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener noreferrer"><span class="nt">${esc(x.title)}</span><span class="small muted">${esc(x.src)}${x.n > 1 ? ' · ' + x.n + '개 매체 보도' : ''} · ${esc(newsAgo(x.t))}</span></a>`;
-const NEWS_NOTE = '<p class="small muted" style="margin:8px 0 0">주요 통신·경제 매체의 기사 중 실적·등급·인수·소송·규제 같은 사건이거나 두 매체 이상이 다룬 것만 골랐습니다. 제목은 원문 그대로이고(미국 기사는 영어) 눌러서 원문을 확인하세요. 점수·신호에는 반영하지 않는 참고 정보입니다.</p>';
+const NEWS_NOTE = '<p class="small muted" style="margin:8px 0 0">주요 매체의 사건성·중복 보도 기사만 · 제목은 원문 그대로(눌러서 원문)</p>';
 function newsState(o, shown) { return shown ? '' : o.busy || !o.d && !o.failAt ? '<p class="small muted" style="margin:0">불러오는 중…</p>' : !o.d ? '<p class="small muted" style="margin:0">뉴스를 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.</p>' : ''; }
 function newsCard(w) {
   const kr = isKR(w.sym), key = w.sym, path = `/api/news?s=${encodeURIComponent(w.sym)}${kr && w.name ? '&n=' + encodeURIComponent(w.name) : ''}${w.type === 'etf' ? '&t=etf' : ''}`;
@@ -313,4 +313,29 @@ function newsMarketCard() {
   loadNews('m', '/api/news?m=1'); const o = NEWS.m || {}, d = o.d, sec = (nm, a) => a == null ? `<h3 class="newsh">${nm}</h3><p class="small muted" style="margin:0">불러오지 못했습니다.</p>` : a.length ? `<h3 class="newsh">${nm}</h3>${a.map(newsRow).join('')}` : '';
   const body = d ? (sec('연준 공식 발표(최근 7일)', d.fed) + sec('미국 시장', d.us) + sec('한국 시장', d.kr)) || '<p class="small muted" style="margin:0">최근 하루 안에 중요한 기사가 없습니다.</p>' : newsState(o, false);
   return `<div class="card full"><h2>시장 주요 뉴스 <span class="muted small">${d ? '최근 하루' : ''}</span></h2>${body}${NEWS_NOTE}</div>`;
+}
+
+/* ───────── 추천·내 매매의 실제 결과(이 기기에 쌓인 기록) ─────────
+   · 앱이 낸 새 매수 신호(S.ledger): 신호가에 샀다면 20·60거래일 뒤와 지금까지의 수익률, 같은 기간 시장(나스닥 ETF, 한국 종목은 KOSPI)과 비교
+   · 내 매도 기록: 판 가격 대비 지금 가격(더 올랐으면 일찍 판 것), 매수 기록: 체결가 대비 지금 */
+function ledgerReview() {
+  const bars = s => PX[s] && PX[s].c.length ? PX[s] : null, idx = (a, d) => { const i = a.d.findIndex(x => x >= d); return i; };
+  const fwd = (sym, date, px, k) => { const a = bars(sym); if (!a) return null; const i = idx(a, date); if (i < 0 || i + k >= a.c.length) return null; return a.c[i + k] / px - 1; };
+  const bench = (sym, date, k) => { const b = isKR(sym) ? '^KS11' : 'QQQ', a = bars(b); if (!a) return null; const i = idx(a, date); if (i < 0 || i + k >= a.c.length) return null; return a.c[i + k] / a.c[i] - 1; };
+  const sig = (S.ledger || []).filter(e => e.L === 'C' && bars(e.sym)), pc = v => v == null ? '<span class="muted">대기</span>' : `<span class="${cls(v)}">${F.pct(v)}</span>`;
+  const rows = sig.map(e => ({ e, n: priceOf(e.sym) / e.px - 1, r20: fwd(e.sym, e.date, e.px, 20), r60: fwd(e.sym, e.date, e.px, 60), b20: bench(e.sym, e.date, 20), b60: bench(e.sym, e.date, 60) })).sort((a, b) => b.e.date.localeCompare(a.e.date));
+  const sum = k => { const d = rows.filter(r => r['r' + k] != null && r['b' + k] != null); if (!d.length) return null; const avg = a => a.reduce((x, y) => x + y, 0) / a.length; return { n: d.length, win: d.filter(r => r['r' + k] > 0).length / d.length, avg: avg(d.map(r => r['r' + k])), bavg: avg(d.map(r => r['b' + k])), beat: d.filter(r => r['r' + k] > r['b' + k]).length / d.length }; };
+  const s20 = sum(20), s60 = sum(60);
+  let h = `<h3>추천 신호의 실제 결과 <span class="muted small">이 기기에 기록된 새 매수 신호 ${rows.length}건</span></h3>`;
+  if (!rows.length) h += '<p class="small muted" style="margin:0">아직 기록된 신호가 없습니다. 새 매수 신호가 켜진 날 앱을 열면 그 가격으로 기록됩니다.</p>';
+  else {
+    h += `<dl class="kv">${[[20, s20], [60, s60]].map(([k, s]) => `<dt>${k}거래일 뒤</dt><dd>${s ? `오른 비율 <b>${F.p0(s.win)}</b> · 평균 <b>${F.pct(s.avg)}</b> <span class="muted small">(시장 ${F.pct(s.bavg)}, 시장보다 나은 비율 ${F.p0(s.beat)}, ${s.n}건)</span>` : '<span class="muted">결과 대기(20거래일이 지나야 나옵니다)</span>'}</dd>`).join('')}</dl>`;
+    h += `<div class="tw"><table><thead><tr><th>신호일</th><th>종목</th><th class="n">신호가</th><th class="n">지금</th><th class="n">20일</th><th class="n">60일</th></tr></thead><tbody>${rows.slice(0, 8).map(r => `<tr><td>${esc(r.e.date.slice(5))}</td><td>${esc(r.e.sym)} <span class="muted small">${esc(r.e.k)}차</span></td><td class="n">${fmtPx(r.e.sym, r.e.px)}</td><td class="n">${pc(r.n)}</td><td class="n">${pc(r.r20)}</td><td class="n">${pc(r.r60)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  const J = (S.journal || []).filter(j => priceOf(j.sym) != null && j.px > 0), sells = J.filter(j => j.side === 'sell'), buys = J.filter(j => j.side === 'buy');
+  if (sells.length || buys.length) {
+    const up = sells.filter(j => priceOf(j.sym) > j.px).length, gain = buys.filter(j => priceOf(j.sym) > j.px).length;
+    h += `<h3>내 매매 기록의 결과 <span class="muted small">체결가와 지금 가격 비교</span></h3><dl class="kv">${buys.length ? `<dt>매수 ${buys.length}건</dt><dd>지금 체결가보다 높음 <b>${gain}건</b></dd>` : ''}${sells.length ? `<dt>매도 ${sells.length}건</dt><dd>판 뒤 더 오름 <b>${up}건</b> <span class="muted small">(일찍 판 셈) · 더 내림 ${sells.length - up}건</span></dd>` : ''}</dl>`;
+  }
+  return h;
 }

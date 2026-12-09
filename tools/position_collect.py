@@ -644,6 +644,7 @@ def main():
         return
     uni = load(os.path.join(DATA, "universe.json"), {"watch": []})
     us = [w for w in uni["watch"] if "." not in w["sym"]]
+    us += [{"sym": s, "lev": 1, "type": "stock", "beta": 1} for s in uni.get("pos_extra", []) if s not in {w["sym"] for w in us}]   # 앱 기본 목록 밖이지만 자주 추가하는 종목(옵션·수급 자료만 수집, 점수·검증 대상 아님)
     kr = [w for w in uni["watch"] if w["sym"].endswith((".KS", ".KQ"))]
     notes, files = [], []
 

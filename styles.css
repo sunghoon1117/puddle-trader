@@ -315,7 +315,7 @@ button,summary,.chip,.act{touch-action:manipulation}
   #v-today.on{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
   #v-today.on>.todaycard{grid-column:1;grid-row:span 3}#v-today.on>:not(.hero):not(.todaycard){grid-column:2}
   #v-market.on{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}#v-market.on>.card.full{grid-column:1;grid-row:span 2}
-  .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
   .fx{grid-template-columns:repeat(2,minmax(0,1fr))}
   .act:hover{border-color:var(--acc)}.btn:hover,.chip:hover{border-color:color-mix(in srgb,var(--acc) 55%,var(--line))}tr.click:hover>td{background:var(--soft)}.tile:hover,.fxt:hover{background:var(--infobg)}
 }
@@ -326,3 +326,4 @@ button,summary,.chip,.act{touch-action:manipulation}
 @media (prefers-reduced-motion:reduce){.iconbtn.spin svg{animation:none;opacity:.5}.ptr,.progress i{transition:none}}
 
 .newsrow{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;min-height:44px}.newsrow:last-of-type{border-bottom:0}.newsrow .nt{font-weight:600;line-height:1.45}.newsrow:hover .nt{color:var(--acc);text-decoration:underline}.newsh{margin:12px 0 2px;font-size:.9rem;color:var(--mut)}a.evrow{text-decoration:none}
+.tiles .tile:last-child:nth-child(odd){grid-column:1/-1}@media (min-width:1080px){.tiles .tile:last-child:nth-child(odd){grid-column:auto}}

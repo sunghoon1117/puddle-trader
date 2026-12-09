@@ -401,7 +401,7 @@ function removeWatch(sym) {
 // 관심종목 편집: 순서 바꾸기(끌기 또는 ▲▼)와 삭제. 순서는 S.watch 의 순서 그대로 저장·백업된다
 function watchEditor() {
   const n = S.watch.length, mv = (w, to, label, text, off) => `<button class="btn sm" data-mv="${esc(w.sym)}|${to}" aria-label="${esc(dispName(w))} ${label}"${off ? ' disabled' : ''}>${text}</button>`;
-  return `<div class="card full"><h2>관심종목 순서·삭제 <button class="btn sm pri" id="editWatch">완료</button></h2><p class="small muted" style="margin:0 0 6px">≡ 을 잡고 끌어 옮깁니다. 여기 순서가 종목 버튼과 목록의 순서가 됩니다. 삭제해도 내 계좌의 보유 기록은 남습니다.</p><ol class="wl">${S.watch.map((w, i) => `<li data-drag="${esc(w.sym)}"><span class="wl-h" aria-hidden="true">≡</span><span class="wl-n"><b>${esc(dispName(w))}</b>${w.name ? ` <span class="small muted">${esc(w.sym)}</span>` : ''}</span><span class="wl-b">${mv(w, 'up', '위로', '▲', !i)}${mv(w, 'down', '아래로', '▼', i === n - 1)}<button class="btn sm danger" data-delsym="${esc(w.sym)}" aria-label="${esc(dispName(w))} 삭제">✕</button></span></li>`).join('')}</ol></div>`;
+  return `<div class="card full"><h2>관심종목 순서·삭제 <button class="btn sm pri" id="editWatch">완료</button></h2><ol class="wl">${S.watch.map((w, i) => `<li data-drag="${esc(w.sym)}"><span class="wl-h" aria-hidden="true">≡</span><span class="wl-n"><b>${esc(dispName(w))}</b>${w.name ? ` <span class="small muted">${esc(w.sym)}</span>` : ''}</span><span class="wl-b">${mv(w, 'up', '위로', '▲', !i)}${mv(w, 'down', '아래로', '▼', i === n - 1)}<button class="btn sm danger" data-delsym="${esc(w.sym)}" aria-label="${esc(dispName(w))} 삭제">✕</button></span></li>`).join('')}</ol></div>`;
 }
 function moveWatch(sym, to) {
   const i = S.watch.findIndex(w => w.sym === sym); if (i < 0) return;
@@ -449,7 +449,7 @@ document.addEventListener('touchmove', e => { if (SORT?.on) e.preventDefault(); 
 document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-drag]')) e.preventDefault(); });
 window.addEventListener('click', e => { if (Date.now() - sortedAt < 350) { e.preventDefault(); e.stopPropagation(); } }, true);   // 끌고 놓은 직후의 클릭(종목 선택)은 무시
 // 종목 화면의 참고 카드는 접어 두고 눌러서 편다(제목 줄에 요약). 편 상태는 다시 그려도 유지
-const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·기관', '주요 뉴스'];
+const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·기관', '주요 뉴스', '차트 분석 요약', '투자지표', 'CTA·헤지펀드', '위험 점검', '거래 내역', '내 매매 기준', '앱 · 백업'];
 const OPENED = new Set();
 const foldKey = d => view + '|' + (d.querySelector(':scope > summary') || {}).textContent?.replace(/[\d$₩.,%+-]+/g, '').slice(0, 24);
 function foldCards(el) {
@@ -481,13 +481,11 @@ function vStock() {
   if (!lv) { el.innerHTML = h + `<div class="card"><h2>${esc(w.sym)} 시세 없음</h2><p class="muted">아직 데이터를 받지 못했습니다(신규 종목은 전체 이력 수집에 몇 초 걸립니다).</p><div class="row"><button class="btn pri" id="fetchOne">이 종목 시세 받기</button><button class="btn danger" id="delSym">삭제</button></div><label class="f" style="margin-top:12px">CSV 붙여넣기(날짜,종가)<textarea id="csvIn"></textarea></label><button class="btn" id="csvGo" style="margin-top:8px">CSV 적용</button></div>`; return; }
   const Fx = ent.F, p = planFor(w.sym, L), hold = portfolio().rows.find(r => r.sym === w.sym), i = Fx.n - 1, prm = params();
   ensureFundRaw(w.sym);
-  const levNote = w.lev > 1 ? `<div class="note small" style="margin-top:10px"><b>${w.lev}배 레버리지 상품</b>: 하루 단위로 지수의 ${w.lev}배를 따라가도록 설계되어 있어, 변동성이 큰 장세에서는 장기 보유 시 지수보다 크게 못 따라갈 수 있고 하락장에서는 원금 대부분을 잃을 수 있습니다. 단기 참고용입니다.</div>` : '';
-  const krNote = isKR(w.sym) ? `<div class="note small" style="margin-top:10px">한국 종목은 <b>미국 시장 지표(VIX·공포지수·섹터)</b>로 계산한 점수이며, 한국 시장 기준의 과거 검증은 아직 없습니다. 시세는 원화(₩)이고 장중에는 약 10초~5분 간격으로 갱신됩니다.</div>` : '';
   const ev = E.events(Fx, lv.sc[L], L, prm.thr[L], {}), sm = ev.length ? E.summarize(ev, { [w.sym]: Fx }) : null;
   const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; if (ta) ta.long = TA.longLines(bars); loadTaCheck(); loadCal();
   const q1 = dayChg(w.sym, lv.price);
   h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
-  <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div>${krNote}${levNote}</div>
+  <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div></div>
   ${signalCard(w.sym, sm)}
   ${newsCard(w)}
   ${ddCard(w.sym)}
@@ -601,7 +599,7 @@ function taCard(sym, b, A) {
     h += row('장기 추세선', pill(`최근 ${Math.round(LT.weeks / 52)}년`, 'mut'), one(LT.down, true) + one(LT.up, false), taHistory('ltDown', '장기 저항선 돌파') + taHistory('ltUp', '장기 지지선 이탈')); }
   h += row('RSI·MACD', '', small(`RSI(14) ${rsi}<br>MACD ${val(I.macd.line) > val(I.macd.sig) ? '신호선 위' : '신호선 아래'}${A.macd.since != null ? (A.macd.since ? ' (' + A.macd.since + '거래일 전 교차)' : ' (마지막 거래일에 교차)') : ''}${A.volRatio != null ? '<br>마지막 거래량은 20일 평균의 ' + A.volRatio.toFixed(1) + '배' : ''}`), taHistory('rsiUp', 'RSI 가 30 위로 올라온 날') + taHistory('macdUp', 'MACD 상향 교차'));
   const T = TACHECK;
-  return h + `<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">과거 확인 결과(대부분 뚜렷한 효과 없음)</summary>${HIST.join('')}<p class="small muted" style="margin:10px 0 0">선은 정해진 규칙(최근 1년의 스윙 고점·저점, 앞뒤 ${TA.K}일)으로 자동으로 긋습니다. 사람이 긋는 선과 다를 수 있고 정답은 하나가 아닙니다.${T && T.ver === TA.VERSION ? ` 과거 확인은 ${esc(T.symbols)}개 종목·ETF, ${esc(T.from.slice(0, 4))}~${esc(T.to.slice(0, 4))}년, 다음 날 종가 매수 기준이며 살아남은 종목 위주라 좋게 보일 수 있습니다.` : ''} <b>선만 보고 방향을 맞힐 근거는 확인되지 않았습니다.</b> 점수에 반영하지 않습니다.</p></details></div>`;
+  return h + `<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">과거 확인 결과(대부분 뚜렷한 효과 없음)</summary>${HIST.join('')}</details></div>`;
 }
 const rel2 = (x, base) => F.pct(x / base - 1);
 /* 보이는 구간: take = 봉 수, back = 오른쪽 끝이 최신 봉에서 몇 봉 앞인지(0 이면 최신). 자료가 늘거나 바뀌어도 어긋나지 않는다 */
@@ -791,7 +789,7 @@ function extSum(P) {
 function vAcct() {
   const P = portfolio(), st = S.settings, L = S.settings.lens; let h = '';
   const dep = P.eq ? Math.max(0, S.cash - P.eq * st.reserve / 100) : 0;
-  h += `<div class="card full acct-bar"><div class="asset"><span class="l">총자산(${st.krw ? 'KRW' : 'USD'})</span><b class="big">${mU(P.eq)}</b></div>${extSum(P)}${allocBar(P)}<div class="row" style="margin-top:14px"><button class="chip" id="krwTog" aria-pressed="${!!st.krw}">원화로 보기</button><span class="small muted">${st.krw ? `환율 ${wonOf(1)}/$ 기준(지금 환율)` : '달러 종목은 달러로 표시 중'}</span></div>${st.krw ? '<p class="small muted" style="margin:8px 0 0">원화 금액은 지금 환율로 바꾼 값입니다. 수익률(%)은 종목의 통화 기준이며, 매수 당시 환율을 몰라 환차손익은 반영하지 않습니다.</p>' : ''}</div>`;
+  h += `<div class="card full acct-bar"><div class="asset"><span class="l">총자산(${st.krw ? 'KRW' : 'USD'})</span><b class="big">${mU(P.eq)}</b></div>${extSum(P)}${allocBar(P)}<div class="row" style="margin-top:14px"><button class="chip" id="krwTog" aria-pressed="${!!st.krw}">원화로 보기</button><span class="small muted">${st.krw ? `환율 ${wonOf(1)}/$ 기준(지금 환율)` : '달러 종목은 달러로 표시 중'}</span></div>${st.krw ? '<p class="small muted" style="margin:8px 0 0">원화는 지금 환율 기준이며 환차손익은 반영하지 않습니다.</p>' : ''}</div>`;
   h += `<div class="mk m3 acct-bar"><div><div class="l">현금 · 비중/목표</div><div class="v">${mU(S.cash)} <span class="small muted">${P.cashPct == null ? '' : F.p0(P.cashPct) + '/' + st.cashTarget + '%'}</span></div></div><div><div class="l">투자 가능 현금</div><div class="v">${mU(dep)}</div></div><div><div class="l">레버리지 비중</div><div class="v ${P.levPct * 100 > st.maxLev ? 'neg' : ''}">${F.p0(P.levPct)} <span class="small muted">/${st.maxLev}%</span></div></div></div>`;
   h += `<div class="card holdcard"><h2>보유 종목 <span class="row"><button class="btn sm" id="editCash">현금</button><button class="btn sm pri" id="addHold">＋ 추가</button></span></h2>`;
   if (!P.rows.length) h += `<div class="empty">보유 종목이 없습니다. 추가하면 추천이 내 비중·현금에 맞춰 계산됩니다.</div>`;
@@ -807,12 +805,12 @@ function vAcct() {
   } else notes.push(['', '현금과 보유를 입력하면 점검 결과가 표시됩니다.']);
   h += riskCard(P, notes.map(([k, t]) => `<div class="row small" style="padding:5px 0"><span class="pill ${k || 'mut'}">${k === 'bad' ? '위험' : k === 'warn' ? '주의' : k === 'good' ? '양호' : '안내'}</span><span style="flex:1">${esc(t)}</span></div>`).join(''));
   h += tradeLog();
-  $('#v-acct').innerHTML = h;
+  $('#v-acct').innerHTML = h; foldCards($('#v-acct'));
 }
-function holdForm(sym) { const h = S.holdings.find(x => x.sym === sym); openModal(`<h2>${h ? esc(sym) + ' 보유 수정(직접 입력)' : '보유 종목 추가'}</h2>${h ? `<div class="row"><button class="btn sm pri" data-mytrade="${esc(sym)}|buy">매수 기록</button><button class="btn sm" data-mytrade="${esc(sym)}|sell">매도 기록</button></div><p class="small muted" style="margin:0">수량·평단을 합산/평균으로 반영하려면 ‘매수 기록’을 쓰세요. 이 화면은 값을 <b>덮어씁니다</b>(잘못 입력한 값 정정용).</p>` : ''}<div class="form"><label class="f">티커<input id="hSym" value="${esc(h?.sym || '')}" ${h ? 'readonly' : ''} autocapitalize="characters"></label><label class="f">수량<input id="hQty" inputmode="decimal" value="${esc(h?.qty ?? '')}"></label><label class="f">평균단가(${h && isKR(h.sym) ? '원' : h ? 'USD' : '해당 통화'})<input id="hAvg" inputmode="decimal" value="${esc(h?.avg ?? '')}"></label></div><div class="row"><button class="btn pri" id="hSave">저장</button><button class="btn" data-close>취소</button><span class="sp"></span>${h ? '<button class="btn danger" id="hDel">삭제</button>' : ''}</div>`); }
+function holdForm(sym) { const h = S.holdings.find(x => x.sym === sym); openModal(`<h2>${h ? esc(sym) + ' 보유 수정(직접 입력)' : '보유 종목 추가'}</h2>${h ? `<div class="row"><button class="btn sm pri" data-mytrade="${esc(sym)}|buy">매수 기록</button><button class="btn sm" data-mytrade="${esc(sym)}|sell">매도 기록</button></div>` : ''}<div class="form"><label class="f">티커<input id="hSym" value="${esc(h?.sym || '')}" ${h ? 'readonly' : ''} autocapitalize="characters"></label><label class="f">수량<input id="hQty" inputmode="decimal" value="${esc(h?.qty ?? '')}"></label><label class="f">평균단가(${h && isKR(h.sym) ? '원' : h ? 'USD' : '해당 통화'})<input id="hAvg" inputmode="decimal" value="${esc(h?.avg ?? '')}"></label></div><div class="row"><button class="btn pri" id="hSave">저장</button><button class="btn" data-close>취소</button><span class="sp"></span>${h ? '<button class="btn danger" id="hDel">삭제</button>' : ''}</div>`); }
 function tradeForm(sym, side) {
   const h = S.holdings.find(x => x.sym === sym), today = new Date().toLocaleDateString('sv-SE'), px = sym ? extNow(sym)?.p ?? priceOf(sym) : null;
-  openModal(`<h2>거래 기록 <button class="btn sm" data-close>닫기</button></h2><div class="form"><label class="f">구분<select id="tSide"><option value="buy" ${side !== 'sell' ? 'selected' : ''}>매수</option><option value="sell" ${side === 'sell' ? 'selected' : ''}>매도</option></select></label><label class="f">티커<input id="tSym" value="${esc(sym || '')}" maxlength="15" autocapitalize="characters" placeholder="예: NVDA"></label><label class="f">거래 날짜<input type="date" id="tDate" value="${today}"></label><label class="f">수량<input id="tQty" inputmode="decimal"></label><label class="f">체결 단가 (해당 통화)<input id="tPx" inputmode="decimal" value="${px ? +px.toFixed(2) : ''}"></label></div>${h ? `<p class="small muted" style="margin:0">현재 보유 ${esc(h.qty)}주 · 평단 ${fmtPx(h.sym, h.avg)}</p>` : ''}<label class="chk"><input type="checkbox" id="tCash" ${S.cash > 0 ? 'checked' : ''}><span>현금(USD)에 반영 — 매수는 차감, 매도는 증가</span></label><p class="small muted" style="margin:0">매수는 수량을 더하고 <b>평균 단가를 가중평균</b>으로 다시 계산합니다. 매도는 수량을 줄이고 <b>실현손익</b>을 기록합니다(평단은 그대로).</p><div class="row"><button class="btn pri" id="tSave">저장</button><button class="btn" data-close>취소</button></div>`);
+  openModal(`<h2>거래 기록 <button class="btn sm" data-close>닫기</button></h2><div class="form"><label class="f">구분<select id="tSide"><option value="buy" ${side !== 'sell' ? 'selected' : ''}>매수</option><option value="sell" ${side === 'sell' ? 'selected' : ''}>매도</option></select></label><label class="f">티커<input id="tSym" value="${esc(sym || '')}" maxlength="15" autocapitalize="characters" placeholder="예: NVDA"></label><label class="f">거래 날짜<input type="date" id="tDate" value="${today}"></label><label class="f">수량<input id="tQty" inputmode="decimal"></label><label class="f">체결 단가 (해당 통화)<input id="tPx" inputmode="decimal" value="${px ? +px.toFixed(2) : ''}"></label></div>${h ? `<p class="small muted" style="margin:0">현재 보유 ${esc(h.qty)}주 · 평단 ${fmtPx(h.sym, h.avg)}</p>` : ''}<label class="chk"><input type="checkbox" id="tCash" ${S.cash > 0 ? 'checked' : ''}><span>현금(USD)에 반영 — 매수는 차감, 매도는 증가</span></label><div class="row"><button class="btn pri" id="tSave">저장</button><button class="btn" data-close>취소</button></div>`);
 }
 function saveTrade() {
   const sym = cleanSym($('#tSym').value), side = $('#tSide').value, date = $('#tDate').value, q = num($('#tQty').value), px = num($('#tPx').value), cash = $('#tCash').checked;
@@ -831,7 +829,7 @@ function saveTrade() {
 function tradeLog() {
   const J = [...S.journal].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id), real = S.journal.filter(j => j.side === 'sell' && j.pl != null).reduce((a, j) => a + (isKR(j.sym) ? j.pl / (j.fx || fxKRW()) : j.pl), 0);
   const item = j => `<div class="trl"><div class="trl-h"><span class="small muted">${esc((j.date || '').slice(2))}</span>${pill(j.side === 'buy' ? '매수' : '매도', j.side === 'buy' ? 'good' : 'warn')}<b>${esc(j.sym)}</b><span class="sp"></span><button class="btn sm danger" data-jdel="${esc(j.id)}" aria-label="기록 삭제">✕</button></div><div class="trl-b"><span>${esc(j.qty)}주 × ${fmtPx(j.sym, j.px)}</span>${j.side === 'sell' && j.pl != null ? `<span class="${cls(j.pl)}">실현 ${j.pl >= 0 ? '+' : '-'}${fmtPx(j.sym, Math.abs(j.pl))}${j.avg ? ' (' + F.pct(j.px / j.avg - 1) + ')' : ''}</span>` : '<span class="muted small">평단에 합산</span>'}</div></div>`;
-  return `<div class="card"><h2>거래 내역 <span class="muted small">${J.length}건</span></h2>${J.length ? `<dl class="kv" style="margin-bottom:6px"><dt>실현 손익 합계(USD 환산)</dt><dd class="${cls(real)}">${real >= 0 ? '+' : '-'}${mU(Math.abs(real))}</dd></dl><div class="trls">${J.slice(0, 40).map(item).join('')}</div>${J.length > 40 ? `<p class="small muted" style="margin:6px 0 0">최근 40건만 표시합니다.</p>` : ''}<p class="small muted" style="margin:8px 0 0">✕ 는 기록만 지우며 보유 수량·평단은 되돌리지 않습니다(보유는 ‘수정’에서 정정).</p>` : '<div class="empty" style="padding:12px">아직 거래 기록이 없습니다. 보유 종목의 ‘매수·매도 기록’ 버튼으로 남기세요.</div>'}</div>`;
+  return `<div class="card"><h2>거래 내역 <span class="muted small">${J.length}건</span></h2>${J.length ? `<dl class="kv" style="margin-bottom:6px"><dt>실현 손익 합계(USD 환산)</dt><dd class="${cls(real)}">${real >= 0 ? '+' : '-'}${mU(Math.abs(real))}</dd></dl><div class="trls">${J.slice(0, 40).map(item).join('')}</div>${J.length > 40 ? `<p class="small muted" style="margin:6px 0 0">최근 40건만 표시합니다.</p>` : ''}` : '<div class="empty" style="padding:12px">아직 거래 기록이 없습니다. 보유 종목의 ‘매수·매도 기록’ 버튼으로 남기세요.</div>'}</div>`;
 }
 
 /* ───────── 내부자·기관 거래 — SEC 공식 공시만 사용(종목 화면) ───────── */
@@ -908,7 +906,7 @@ function tradeSheet(id) {
     ${a.mkt ? `<div class="small">현재 ${esc(sym)} ${F.usd2(a.mkt.price)} · 52주 ${F.usd2(a.mkt.lo52)}~${F.usd2(a.mkt.hi52)} (위치 ${F.p0(a.mkt.pos52)}) · 1개월 ${F.pct(a.mkt.r1m)} · 3개월 ${F.pct(a.mkt.r3m)} · 변동성 ${F.p0(a.mkt.vol)}</div>` : ''}
     ${a.notes.map(n => `<div class="note small">${esc(n)}</div>`).join('')}
     <div class="row">${t.url ? `<a class="btn sm" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener">SEC/원문 보기</a>` : ''}<button class="btn sm" data-close>닫기</button></div>
-    <p class="small muted">공개 공시에 기반한 참고용 분석이며 투자 자문이 아닙니다. 내부자·기관의 거래가 미래 수익을 보장하지 않습니다. 이 점수는 규칙 기반이며 과거 수익으로 검증되지 않았습니다(공시 이력이 짧아 검증 불가).</p>`);
+    `);
   render2(analyzeTrade(t, true));
   if (sym && !mktSnap(sym)) fetchLive(sym, '1y').then(o => { PX[sym] = PX[sym] || o; if (!$('#modal').hidden) render2(analyzeTrade(t, true)); }).catch(() => { });
 }
@@ -918,7 +916,7 @@ function insiderCard(sym) {
   const cut = Date.now() - 90 * 864e5, rec = rows.filter(t => Date.parse(t.filed_at) >= cut), nb = rec.filter(t => t.side === 'BUY').length, ns = rec.filter(t => t.side === 'SELL').length;
   const net = rec.reduce((a, t) => a + (t.side === 'BUY' ? 1 : t.side === 'SELL' ? -1 : 0) * (t.value || 0), 0);
   const sec = st && st.sec_ok_at ? `SEC 마지막 정상 수집 ${new Date(st.sec_ok_at * 1000).toLocaleDateString('ko-KR')}` : '';
-  return `<div class="card"><h2>내부자·기관 거래 <span class="muted small">${rec.length ? `90일 매수 ${nb} · 매도 ${ns} · 순액 ${net >= 0 ? '+' : '-'}${money(Math.abs(net))}` : '최근 90일 거래 없음'}</span></h2>${rows.slice(0, 3).map(tradeCard).join('')}${rows.length > 3 ? `<details><summary class="small b" style="cursor:pointer">이전 거래 ${Math.min(rows.length, 20) - 3}건 더 보기</summary><div style="margin-top:8px">${rows.slice(3, 20).map(tradeCard).join('')}</div></details>` : ''}${co && co.filings ? `<details><summary class="small b" style="cursor:pointer">회사의 최근 공시</summary>${co.filings.slice(0, 5).map(f => `<div class="row small" style="padding:3px 0"><span class="muted">${esc(f.date)}</span><a href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener" style="color:var(--info)">${esc(f.label)}</a></div>`).join('')}</details>` : ''}<p class="small muted" style="margin:8px 0 0">공시 지연: 내부자 약 2영업일, 13F 분기말+45일. ${sec} · 점수에 반영하지 않습니다.</p></div>`;
+  return `<div class="card"><h2>내부자·기관 거래 <span class="muted small">${rec.length ? `90일 매수 ${nb} · 매도 ${ns} · 순액 ${net >= 0 ? '+' : '-'}${money(Math.abs(net))}` : '최근 90일 거래 없음'}</span></h2>${rows.slice(0, 3).map(tradeCard).join('')}${rows.length > 3 ? `<details><summary class="small b" style="cursor:pointer">이전 거래 ${Math.min(rows.length, 20) - 3}건 더 보기</summary><div style="margin-top:8px">${rows.slice(3, 20).map(tradeCard).join('')}</div></details>` : ''}${co && co.filings ? `<details><summary class="small b" style="cursor:pointer">회사의 최근 공시</summary>${co.filings.slice(0, 5).map(f => `<div class="row small" style="padding:3px 0"><span class="muted">${esc(f.date)}</span><a href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener" style="color:var(--info)">${esc(f.label)}</a></div>`).join('')}</details>` : ''}<p class="small muted" style="margin:8px 0 0">공시 지연: 내부자 약 2영업일, 13F 분기말+45일. ${sec}</p></div>`;
 }
 
 /* ───────── 시장 탭 ───────── */
@@ -933,10 +931,10 @@ function vMarket() {
   loadPos('leverage');
   const mg = (POS.leverage && POS.leverage.margin) || [], mgRow = mg.length > 3 ? `<tr class="click" data-dt="margin"><td>신용융자</td><td class="n">$${(mg.at(-1)[1] / 1e6).toFixed(2)}T</td><td class="n muted" colspan="2">${esc(mg.at(-1)[0])} 월말</td><td class="n">${F.pct(mg.at(-1)[1] / mg.at(-4)[1] - 1)}</td></tr>` : '';
   const mn = marketNow(), cn = cnnLive(), tile = (k, n, v, sub) => `<button class="tile" data-dt="${k}"><span>${n}</span><b>${v}</b><span>${sub}</span></button>`;
-  const tiles = tile('cnn', 'CNN 공포탐욕', cn ? cn.score.toFixed(1) : '–', cn ? esc(CNN_KO[cn.rating] || cn.rating) : '추이 보기') + tile('fear', '자체 공포지수', mn ? F.n1(mn.fear) : '–', '높을수록 공포') + tile('vixts', 'VIX 기간구조', mn && mn.inv ? mn.inv.toFixed(2) : '–', mn && mn.inv ? (mn.inv >= 1 ? '역전(1 이상)' : '정상(1 미만)') : '추이 보기') + tile('breadth', '섹터 약세 비율', mn ? F.p0(mn.breadth) : '–', '추이 보기');
+  const tiles = tile('cnn', 'CNN 공포탐욕', cn ? cn.score.toFixed(1) : '–', cn ? esc(CNN_KO[cn.rating] || cn.rating) : '추이 보기') + tile('vixts', 'VIX 기간구조', mn && mn.inv ? mn.inv.toFixed(2) : '–', mn && mn.inv ? (mn.inv >= 1 ? '역전(1 이상)' : '정상(1 미만)') : '추이 보기') + tile('breadth', '섹터 약세 비율', mn ? F.p0(mn.breadth) : '–', '추이 보기');
   let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${mktTable().map(([nm, s, v]) => v ? `${MKT_GRP[s] ? `<tr class="grp"><td colspan="5">${MKT_GRP[s]}</td></tr>` : ''}<tr class="click" data-dt="px:${esc(s)}"><td>${esc(nm)}</td><td class="n">${v.last >= 1000 ? v.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.last.toFixed(2)}</td>${[v.d1, v.m1, v.m3].map(x => `<td class="n ${cls(x)}">${v.y ? (x >= 0 ? '+' : '') + x.toFixed(2) + '%p' : F.pct(x)}</td>`).join('')}</tr>` : '').join('')}${macroRows()}${mgRow}</tbody></table></div></div>`;
   h += newsMarketCard() + ctaCard() + calCard();
-  el.innerHTML = h;
+  el.innerHTML = h; foldCards(el);
 }
 
 /* ───────── 경제 일정(공식 자료) ───────── */
@@ -953,15 +951,26 @@ function macroRows() {
   return '<tr class="grp"><td colspan="5">금리·경제(발표일 기준)</td></tr>' + out;
 }
 async function loadCal(force) { if (!force && CAL && Date.now() - calAt < 6 * 36e5) return; try { CAL = await jget('data/calendar.json?t=' + Math.floor(Date.now() / 6e5), 8000, { cache: 'no-store' }); calAt = Date.now(); IDB.set('cal', CAL); if (view === 'market' || view === 'stock') softRender(); } catch (e) { } }
+// 지난 일정의 결과: 경제 발표일의 시장 반응(가격 자료로 계산), 관심종목 실적의 예상 대비·주가 반응(수집된 과거 발표)
+const dayMove = (sym, date) => { const a = PX[sym], i = a ? a.d.indexOf(date) : -1; return i < 1 ? null : sym === '^TNX' ? a.c[i] - a.c[i - 1] : a.c[i] / a.c[i - 1] - 1; };
+function pastRows(today) {
+  const from = new Date(Date.now() - 21 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+  const eco = (CAL && CAL.events || []).filter(e => e.d < today && e.d >= from && e.et).map(e => {
+    const day = String(e.et).slice(0, 10), mv = [['SPY', 'S&P500'], ['QQQ', '나스닥'], ['^TNX', '10년물']].map(([s, n]) => { const v = dayMove(s, day); return v == null ? '' : `${n} ${s === '^TNX' ? (v >= 0 ? '+' : '') + v.toFixed(2) + '%p' : F.pct(v)}`; }).filter(Boolean);
+    return { d: e.d, t: e.t, title: e.title, sub: mv.length ? '발표일 ' + mv.join(' · ') : '시장 반응 자료 없음', tag: '' };
+  });
+  const er = []; for (const w of S.watch) { if (w.sym.includes('.')) continue; const n = posFile(w.sym); loadPos(n); const p = POS[n] && POS[n].earn && POS[n].earn.past; for (const x of p || []) if (x.d < today && x.d >= from) er.push({ d: x.d, t: '', title: w.sym + ' 실적 발표', sub: `EPS ${x.eps} (예상 ${x.est}, ${x.surprise >= 0 ? '+' : ''}${x.surprise}%)${x.move != null ? ' · 발표 뒤 주가 ' + F.pct(x.move) : ''}`, tag: pill(x.surprise >= 0 ? '예상 상회' : '예상 하회', x.surprise >= 0 ? 'good' : 'bad') }); }
+  return eco.concat(er).sort((a, b) => b.d.localeCompare(a.d));
+}
 const IG_WEEKEND_URL = 'https://www.ig.com/en/indices/markets-indices/weekend-us-tech-100-e1';   // 증권사 CFD 상품 페이지(무료 공식 시세가 없어 링크로만 연결)
 function calCard() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), end = new Date(Date.now() + 14 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
   const ev = (CAL && CAL.events || []).filter(e => e.d >= today && e.d <= end).map(e => ({ d: e.d, t: e.t, title: e.title, sub: e.src + ' · ' + e.et, tag: pill(e.imp, e.imp === '높음' ? 'warn' : 'mut') }));
   const er = earnList(30).map(x => ({ d: x.d, t: x.time === 'pre' ? '장전' : x.time === 'post' ? '장후' : '', title: x.s + ' 실적 발표', sub: '미국 날짜', tag: pill(x.src === 'calendar' ? '일정 등록' : '추정', x.src === 'calendar' ? 'good' : 'warn'), go: x.s }));
   const all = ev.concat(er).sort((a, b) => a.d.localeCompare(b.d)), wt = etNow(), weekend = wt.wd === 6 || wt.wd === 0 || (wt.wd === 5 && wt.mins >= 960);
-  const igRow = weekend ? `<a class="evrow" href="${IG_WEEKEND_URL}" target="_blank" rel="noopener noreferrer"><span class="evd"><b>주말</b><span class="small muted">${wt.wd === 6 ? '토' : wt.wd === 0 ? '일' : '금 밤'}</span></span><span class="evt">주말 나스닥 보기(IG ‘Weekend US Tech 100’)<span class="small muted">미국 정규장이 닫힌 동안의 증권사 시세 · 새 창 · 참고용 링크</span></span>${pill('링크', 'mut')}</a>` : '';
+  const past = pastRows(today), igRow = weekend ? `<a class="evrow" href="${IG_WEEKEND_URL}" target="_blank" rel="noopener noreferrer"><span class="evd"><b>주말</b><span class="small muted">${wt.wd === 6 ? '토' : wt.wd === 0 ? '일' : '금 밤'}</span></span><span class="evt">주말 나스닥 보기(IG ‘Weekend US Tech 100’)<span class="small muted">미국 정규장이 닫힌 동안의 증권사 시세 · 새 창 · 참고용 링크</span></span>${pill('링크', 'mut')}</a>` : '';
   const row = e => `<${e.go ? `button data-go="${esc(e.go)}"` : 'div'} class="evrow"><span class="evd"><b>${esc(e.d.slice(5))}</b><span class="small muted">${esc(e.t || '')}</span></span><span class="evt">${esc(e.title)}<span class="small muted">${esc(e.sub)}</span></span>${e.tag}</${e.go ? 'button' : 'div'}>`;
-  return `<div class="card"><h2>일정 <span class="muted small">경제 2주(한국시간) · 관심종목 실적 30일</span></h2>${igRow}${all.slice(0, 6).map(row).join('') || '<p class="muted small" style="margin:0">예정된 일정이 없거나 불러오지 못했습니다.</p>'}${all.length > 6 ? `<details><summary class="small b" style="cursor:pointer">일정 ${all.length - 6}개 더 보기</summary>${all.slice(6).map(row).join('')}</details>` : ''}<p class="small muted" style="margin:8px 0 0">연준·노동통계국 공식 일정과 Nasdaq 실적 일정(없으면 추정)입니다.</p></div>`;
+  return `<div class="card"><h2>일정 <span class="muted small">경제 2주(한국시간) · 관심종목 실적 30일</span></h2>${igRow}${all.slice(0, 6).map(row).join('') || '<p class="muted small" style="margin:0">예정된 일정이 없거나 불러오지 못했습니다.</p>'}${all.length > 6 ? `<details><summary class="small b" style="cursor:pointer">일정 ${all.length - 6}개 더 보기</summary>${all.slice(6).map(row).join('')}</details>` : ''}${past.length ? `<details><summary class="small b" style="cursor:pointer">지난 일정 결과 ${past.length}건 <span class="muted">최근 3주</span></summary>${past.map(row).join('')}</details>` : ''}</div>`;
 }
 
 /* ───────── 가격 알림 (앱이 열려 있거나 백그라운드일 때 확인 — 브라우저 정책상 완전히 종료되면 불가) ───────── */
@@ -981,7 +990,7 @@ function alertCard(sym) {
   const list = (S.alerts || []).filter(a => a.sym === sym), p = priceOf(sym);
   return `<div class="card"><h2>가격 알림</h2>${list.length ? list.map(a => `<div class="row small" style="padding:4px 0"><span style="flex:1">${a.dir === 'above' ? '≥' : '≤'} <b>${fmtPx(sym, a.price)}</b> ${a.on ? pill('감시 중', 'good') : pill('도달 ' + new Date(a.hit.t).toLocaleDateString('ko-KR'), 'mut')}</span><button class="btn sm danger" data-aldel="${esc(a.id)}" aria-label="삭제">✕</button></div>`).join('') : '<p class="muted small" style="margin:0 0 6px">목표가를 정해 두면 도달 시 알려줍니다.</p>'}
   <div class="form" style="margin-top:8px"><label class="f">조건<select id="alDir"><option value="above">이상(상승 돌파)</option><option value="below">이하(하락 도달)</option></select></label><label class="f">목표가 (${isKR(sym) ? '₩' : '$'})<input id="alPx" inputmode="decimal" placeholder="${p != null ? (isKR(sym) ? Math.round(p) : p.toFixed(2)) : ''}"></label></div><button class="btn sm pri" id="alAdd" style="margin-top:8px">알림 추가</button>
-  <div class="row" style="margin-top:12px"><button class="chip" data-tla="${esc(sym)}" aria-pressed="${(S.tla || []).includes(sym)}">추세선 돌파·이탈 알림 ${(S.tla || []).includes(sym) ? '켜짐' : '꺼짐'}</button></div><p class="small muted" style="margin:6px 0 0">차트의 자동 추세선(내려오는 저항선·올라가는 지지선)이 새로 깨지면 알립니다. 켠 시점에 이미 깨져 있던 선은 알리지 않습니다. 선은 규칙으로 긋는 것이라 돌파가 곧 상승을 뜻하지는 않습니다.</p>
+  <div class="row" style="margin-top:12px"><button class="chip" data-tla="${esc(sym)}" aria-pressed="${(S.tla || []).includes(sym)}">추세선 돌파·이탈 알림 ${(S.tla || []).includes(sym) ? '켜짐' : '꺼짐'}</button></div>
   <p class="small muted" style="margin:8px 0 0">앱을 열어 두었거나 백그라운드에 있을 때 장중 10초~수 분 간격으로 확인합니다. 앱을 완전히 종료하면 알림을 받을 수 없습니다(브라우저 정책).</p></div>`;
 }
 
@@ -1079,7 +1088,7 @@ function riskCard(P, notes) {
   const R = riskStats(P), m = x => mU(P.eq * beta * x), pc1 = x => (x * 100).toFixed(1) + '%';
   return `<div class="card"><h2>위험 점검 <span class="muted small">내 기준과 과거 가격으로 본 참고값</span></h2>${notes || ''}<dl class="kv" style="margin-top:8px"><dt>레버리지 반영 노출(총자산 대비)</dt><dd>${F.p0(expo)}</dd><dt>시장 −10% 가정 손실</dt><dd class="neg">−${m(.1)} <span class="small muted">(${F.p0(beta * .1)})</span></dd><dt>시장 −20% 가정 손실</dt><dd class="neg">−${m(.2)} <span class="small muted">(${F.p0(beta * .2)})</span></dd></dl><details style="margin-top:8px"><summary class="small b" style="cursor:pointer">집중도·최근 1년 흔들림 보기</summary><dl class="kv"><dt>가장 큰 종목 · 상위 3개 비중</dt><dd>${esc(top[0].sym)} ${F.p0(top[0].wt)} · ${F.p0(t3)}</dd>${sw ? `<dt>보유 종목의 52주 고점 대비(평가액 가중)</dt><dd>${F.pct(sd / sw)}</dd>` : ''}</dl>
   ${R ? `<h3>지금 비중을 최근 ${R.n}거래일 그대로 들고 있었다면 <span class="muted small">${esc(R.from)}~ · 총자산 중 주식 ${F.p0(R.covered)}, 나머지 현금은 변동 없음으로 계산</span></h3><dl class="kv"><dt>하루 변동(표준편차)</dt><dd>${pc1(R.sd)}</dd><dt>하루 손실이 이보다 컸던 날(하위 5%)</dt><dd class="neg">${pc1(R.p5)}</dd><dt>가장 나빴던 하루</dt><dd class="neg">${pc1(R.worst)}</dd><dt>1년 중 최대 낙폭</dt><dd class="neg">${pc1(R.dd)}</dd></dl>` : '<p class="small muted">시세가 충분한 보유 종목이 없어 과거 변동은 계산하지 못했습니다.</p>'}
-  <p class="small muted" style="margin:8px 0 0">‘시장 −10% 가정’은 종목별 배율×시장 베타(종목 설정값)를 곱한 단순 추정이라 실제 손실과 다릅니다. 과거 1년의 흔들림이 앞으로도 같다는 보장은 없습니다. 투자 권유가 아닙니다.</p></details></div>`;
+  <p class="small muted" style="margin:8px 0 0">‘시장 −10% 가정’은 배율×시장 베타로 계산한 단순 추정입니다.</p></details></div>`;
 }
 
 /* ───────── 설정 ───────── */
@@ -1088,7 +1097,7 @@ function verifyCard() {
   if (btBusy) h += `<div class="progress"><i id="btBar" style="width:${btProg * 100}%"></i></div><div class="small muted" id="btMsg">${esc(btMsg)}</div>`;
   else if (RES) {
     const n = RES.neutral?.lens?.C?.h?.[60], o = RES.lens?.C?.oos?.h?.[60], s = RES.lens?.C?.sim?.avg;
-    h += `<dl class="kv">${n ? `<dt>신호 후 60일 상승 비율(지수·섹터 ETF)</dt><dd><b>${F.p0(n.win)}</b> <span class="muted small">아무 날 ${F.p0(n.baseWin)}</span></dd>` : ''}${o ? `<dt>내 종목군(보정에 안 쓴 기간)</dt><dd><b>${F.p0(o.win)}</b> <span class="muted small">아무 날 ${F.p0(o.baseWin)}</span></dd>` : ''}${s ? `<dt>규칙 매매 연수익 / 최대낙폭</dt><dd>${F.pct(s.cagr, 0)} / ${F.pct(s.mdd, 0)}</dd><dt>그냥 보유 연수익 / 최대낙폭</dt><dd>${F.pct(s.bhCagr, 0)} / ${F.pct(s.bhMdd, 0)}</dd>` : ''}<dt>매도(익절) 규칙</dt><dd>${params().trim === false ? '성과가 낮아 쓰지 않음' : '사용'}</dd></dl><p class="small muted" style="margin:8px 0 0">${new Date(RES.at).toLocaleDateString('ko-KR')} 계산. 상승한 종목 위주라 실제보다 좋아 보일 수 있고, 과거 성과는 미래를 보장하지 않습니다.</p>`;
+    h += `<dl class="kv">${n ? `<dt>신호 후 60일 상승 비율(지수·섹터 ETF)</dt><dd><b>${F.p0(n.win)}</b> <span class="muted small">아무 날 ${F.p0(n.baseWin)}</span></dd>` : ''}${o ? `<dt>내 종목군(보정에 안 쓴 기간)</dt><dd><b>${F.p0(o.win)}</b> <span class="muted small">아무 날 ${F.p0(o.baseWin)}</span></dd>` : ''}${s ? `<dt>규칙 매매 연수익 / 최대낙폭</dt><dd>${F.pct(s.cagr, 0)} / ${F.pct(s.mdd, 0)}</dd><dt>그냥 보유 연수익 / 최대낙폭</dt><dd>${F.pct(s.bhCagr, 0)} / ${F.pct(s.bhMdd, 0)}</dd>` : ''}<dt>매도(익절) 규칙</dt><dd>${params().trim === false ? '성과가 낮아 쓰지 않음' : '사용'}</dd></dl><p class="small muted" style="margin:8px 0 0">${new Date(RES.at).toLocaleDateString('ko-KR')} 계산</p>`;
   } else h += '<p class="muted small" style="margin:0">시세가 모이면 자동으로 계산합니다.</p>';
   return h + `<div class="row" style="margin-top:8px"><button class="btn sm" id="btRun" ${btBusy ? 'disabled' : ''}>${btBusy ? '계산 중…' : '다시 계산'}</button></div>`;
 }
@@ -1107,15 +1116,15 @@ function checkCard() {
   else {
     const fail = CHK.checks.filter(c => !c.ok), item = c => `<div class="row small" style="padding:5px 0;flex-wrap:nowrap;align-items:flex-start">${pill(c.ok ? (c.kind === 'skip' ? '생략' : '통과') : '문제', c.ok ? (c.kind === 'skip' ? 'mut' : 'good') : 'bad')}<span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(c.name)}<span class="muted"> — ${esc(c.detail)}</span></span></div>`;
     h += `<p style="margin:0 0 6px"><b class="${fail.length ? 'neg' : 'pos'}">검사 ${esc(CHK.checks.length)}개 중 문제 ${fail.length}개</b> <span class="small muted">${new Date(CHK.t * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', hour12: false })}${Date.now() / 1000 - CHK.t > 2.5 * 86400 ? ' · 이틀 넘게 갱신되지 않음' : ''}</span></p>${fail.map(item).join('')}<details><summary class="small b" style="cursor:pointer">통과한 검사 보기</summary>${CHK.checks.filter(c => c.ok).map(item).join('')}</details>`;
-    h += '<details><summary class="small b" style="cursor:pointer">실제 적중 기록·과거 정확도·기기 검증 보기</summary>';
+    h += '<details><summary class="small b" style="cursor:pointer">추천 결과·적중 기록·과거 정확도 보기</summary>';
     const F = CHK.forward || {}, em = F.em || {}, sg = F.signals || {}, w = F.walls || {};
     const line = (name, x, text) => `<dt>${name}</dt><dd>${x && x.n ? text(x) : `<span class="muted">결과 대기${x && x.wait ? ' ' + esc(x.wait) + '건' : ''}</span>`}</dd>`;
-    h += `<h3>실제 적중 기록 <span class="muted small">${esc(F.since || '')}부터 · 앱이 낸 값을 나중에 맞춰 봄</span></h3><dl class="kv">${[['1d', '예상 범위 안(1일)'], ['1w', '예상 범위 안(1주)'], ['4w', '예상 범위 안(4주)']].map(([k, n]) => line(n, em[k], x => `${p(x.in1)} <span class="muted small">(${esc(x.n)}건)</span>`)).join('')}${[['20', '새 신호 20일 뒤 오름'], ['60', '새 신호 60일 뒤 오름']].map(([k, n]) => line(n, sg[k], x => `${p(x.win)} <span class="muted small">(아무 날 ${p(x.baseWin)}, ${esc(x.n)}건)</span>`)).join('')}${[['call', '콜 벽 넘어 마감'], ['put', '풋 벽 넘어 마감']].map(([k, n]) => line(n, w[k], x => `${p(x.beyond)} <span class="muted small">(${esc(x.n)}건)</span>`)).join('')}${line('실적 추정일 오차(중앙값)', F.earn, x => `${esc(x.medianDays)}일 <span class="muted small">(${esc(x.n)}건)</span>`)}</dl><p class="small muted" style="margin:6px 0 0">신호는 기본 규칙 기준이라 이 기기의 자동 보정 값과 다를 수 있습니다. 건수가 적을 때의 비율은 우연일 수 있습니다.</p>`;
+    h += `<h3>실제 적중 기록 <span class="muted small">${esc(F.since || '')}부터 · 앱이 낸 값을 나중에 맞춰 봄</span></h3><dl class="kv">${[['1d', '예상 범위 안(1일)'], ['1w', '예상 범위 안(1주)'], ['4w', '예상 범위 안(4주)']].map(([k, n]) => line(n, em[k], x => `${p(x.in1)} <span class="muted small">(${esc(x.n)}건)</span>`)).join('')}${[['20', '새 신호 20일 뒤 오름'], ['60', '새 신호 60일 뒤 오름']].map(([k, n]) => line(n, sg[k], x => `${p(x.win)} <span class="muted small">(아무 날 ${p(x.baseWin)}, ${esc(x.n)}건)</span>`)).join('')}${[['call', '콜 벽 넘어 마감'], ['put', '풋 벽 넘어 마감']].map(([k, n]) => line(n, w[k], x => `${p(x.beyond)} <span class="muted small">(${esc(x.n)}건)</span>`)).join('')}${line('실적 추정일 오차(중앙값)', F.earn, x => `${esc(x.medianDays)}일 <span class="muted small">(${esc(x.n)}건)</span>`)}</dl>`;
   }
   const S0 = STUDY, E0 = EMCHK && EMCHK.horizons;
   if (S0 || E0) h += `<h3>과거 자료로 확인한 정확도</h3><dl class="kv">${E0 ? `${[['1d', '1일'], ['1w', '1주'], ['4w', '4주']].map(([k, n]) => `<dt>예상 범위 안(${n})</dt><dd>${p(E0[k] && E0[k].in1)}</dd>`).join('')}<dt>감마 계산 오차(중앙값)</dt><dd>${(EMCHK.gamma.medianAbs * 100).toFixed(1)}%</dd>` : ''}${S0 ? `<dt>신호 60일 초과수익 ~${esc(+S0.split.slice(0, 4) - 1)}</dt><dd>${pp(S0.current.train.excess)}</dd><dt>신호 60일 초과수익 ${esc(S0.split.slice(0, 4))}~</dt><dd>${pp(S0.current.test.excess)}</dd><dt class="small">└ 95% 구간</dt><dd class="small muted">${pp(S0.currentCI[0])} ~ ${pp(S0.currentCI[1])}</dd><dt>개선 후보 시험</dt><dd>${esc(S0.tried)}개 중 채택 ${S0.adopt ? 1 : 0}개</dd>` : ''}</dl>`;
   if (S0) h += `<p class="small muted" style="margin:6px 0 0"><b>${S0.currentCI[0] > 0 ? '신호의 우위가 최근 구간에서 확인됩니다.' : '매수 신호가 ‘아무 날’보다 낫다는 것은 통계적으로 확실하지 않습니다(95% 구간에 0 포함).'}</b> 개선 후보는 앞 구간에서 하나를 고른 뒤 뒤 구간에서 확실히 나을 때만 채택합니다. 상승한 종목 위주라 좋게 보일 수 있습니다.</p>`;
-  return h + verifyCard() + (CHK ? '</details>' : '') + '</div>';
+  return h + ledgerReview() + verifyCard() + (CHK ? '</details>' : '') + '</div>';
 }
 function vSet() {
   const st = S.settings, f = freshness(); let h = '';
@@ -1124,7 +1133,7 @@ function vSet() {
   <label class="chk"><input type="checkbox" id="oNotify" ${st.notify ? 'checked' : ''}><span>새 매수 신호 알림 (앱을 열어 둔 동안)</span></label><div class="row"><button class="btn pri" id="cSave">저장</button><button class="btn" id="cReset">기본값</button></div></div>`;
   h += checkCard();
   h += `<div class="card"><h2>앱 · 백업</h2><dl class="kv"><dt>현재 버전</dt><dd>${esc(APP_V || '확인 중')}</dd></dl><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnUpd">업데이트 확인</button><button class="btn sm" id="btnHard">캐시 비우고 새로고침</button><button class="btn sm" id="bkExp">백업 내보내기</button><button class="btn sm" id="bkImp">백업 불러오기</button>${window.__pwa ? '<button class="btn sm pri" id="pwaInstall">홈 화면에 설치</button>' : ''}<a class="btn sm" href="guide.html" style="text-decoration:none">사용 설명서</a></div><input type="file" id="bkFile" accept=".json" hidden><p class="small muted">보유·기록은 이 기기에만 저장됩니다(기기 안의 저장 자체는 암호화되지 않습니다). 백업 파일은 내보낼 때 암호로 잠글 수 있습니다.</p></div>`;
-  $('#v-set').innerHTML = h;
+  $('#v-set').innerHTML = h; foldCards($('#v-set'));
 }
 
 /* ───────── 렌더·이벤트 ───────── */

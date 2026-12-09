@@ -90,7 +90,7 @@ function optBlock(key, o, opts) {
     : mode === 'dex' ? `행사가별 델타 금액(델타 × 미결제약정 × 100 × 주가)입니다. 콜(위)은 계약을 산 쪽이 오르면 이익, 풋(아래)은 내리면 이익인 크기이며, 누가 사고 팔았는지는 알 수 없습니다. 계산: ${esc(flow ? flow.asof : '')} Nasdaq 호가 + OCC 미결제약정.`
     : mode === 'vol' ? `${esc(flow ? flow.asof : '')} 하루 동안의 거래량입니다(Nasdaq). 산 것인지 판 것인지, 새로 연 것인지 닫은 것인지는 알 수 없습니다.`
       : `<b>롱/숏으로 단정할 수 없습니다.</b> 계약에는 항상 산 사람과 판 사람이 함께 있습니다(풋은 보험·매도 전략에도 쓰입니다). 자료: 옵션청산회사(OCC), 수집일 ${esc(o.asof)}${o.approxSpot ? ' · 지수 현재가는 ETF로 추정한 근사값' : ''}.`;
-  return h + `<p class="small muted" style="margin:8px 0 0">${note} 점수에는 반영하지 않습니다.</p>`;
+  return h + `<p class="small muted" style="margin:8px 0 0">${note}</p>`;
 }
 // 막대 위를 누르거나 끌면 값 표시
 for (const ev of ['pointerdown', 'pointermove']) document.addEventListener(ev, e => {
@@ -122,7 +122,7 @@ function levHistory() {
 }
 function levCard(sym) {
   const d = POS.leverage; loadPos('leverage'); const key = LEV_KEY[sym] || sym, s = d && d.sets && d.sets[key]; if (!s || s.rows.length < 20) return '';
-  return `<div class="card"><h2>레버리지 투자자 쏠림 <span class="muted small">${esc(key)} 2·3배 ETF · 참고</span></h2>${staleNote(d.t)}${levRow(key, s, '상승형 거래 비중')}<p class="small muted" style="margin:8px 0 0">상승형(${esc(s.long.join('·'))})과 하락형(${esc(s.short.join('·'))}) ETF 의 하루 거래대금에 배수를 곱해 비교한 값입니다(5일 평균). 개인이 많이 쓰는 상품이지만 누가 샀는지, 얼마를 들고 있는지는 알 수 없습니다. 점수에는 반영하지 않습니다.</p>${levHistory()}</div>`;
+  return `<div class="card"><h2>레버리지 투자자 쏠림 <span class="muted small">${esc(key)} 2·3배 ETF · 참고</span></h2>${staleNote(d.t)}${levRow(key, s, '상승형 거래 비중')}<p class="small muted" style="margin:8px 0 0">상승형·하락형 ETF 의 하루 거래대금 × 배수(5일 평균)</p>${levHistory()}</div>`;
 }
 /* ───────── CTA·헤지펀드 순포지션(CFTC 실제 보고, pos/cot.json 의 net) ───────── */
 const CFT_MAIN = ['ES', 'NQ', 'RTY', 'VIX', 'TY', 'US', 'DX', 'GC', 'CL', 'HG'];
@@ -147,7 +147,7 @@ function ctaCard() {
   const d = POS.cot; loadPos('cot'); const net = d && d.net;
   if (!net || !CFT_MAIN.some(k => net[k])) return `<div class="card"><h2>CTA·헤지펀드 순포지션 <span class="muted small">${d ? '자료 없음 · 다음 수집 때 표시' : '불러오는 중'}</span></h2></div>`;
   const asof = cftStat(net[CFT_MAIN.find(k => net[k])]).d, old = (Date.now() - Date.parse(asof)) / 864e5 > 12;
-  return `<div class="card"><h2>CTA·헤지펀드 순포지션 <span class="muted small">CFTC 실제 보고 · ${esc(asof)} 화요일 기준</span></h2>${old ? '<div class="note small" style="margin-bottom:8px">보고서가 평소보다 오래됐습니다(휴일·정부 일정으로 발표가 밀릴 수 있음).</div>' : ''}${staleNote(d.t)}<p class="small muted" style="margin:0">(롱−숏)÷전체 계약. 지수·국채·달러·VIX 는 레버리지 펀드, 금·원유·구리는 운용 자금(둘 다 CTA 포함).</p>${CFT_MAIN.filter(k => net[k]).map(k => cftRow(k, net[k])).join('')}${cftHistory()}<p class="small muted" style="margin:8px 0 0">차익 거래의 숏이 섞여 있어 <b>수준보다 6주 변화</b>를 보세요. 금요일 발표라 약 3일 늦고 점수에 반영하지 않습니다.</p></div>`;
+  return `<div class="card"><h2>CTA·헤지펀드 순포지션 <span class="muted small">CFTC 실제 보고 · ${esc(asof)} 화요일 기준</span></h2>${old ? '<div class="note small" style="margin-bottom:8px">보고서가 평소보다 오래됐습니다(휴일·정부 일정으로 발표가 밀릴 수 있음).</div>' : ''}${staleNote(d.t)}<p class="small muted" style="margin:0">(롱−숏)÷전체 계약 · 지수·국채·달러·VIX 는 레버리지 펀드, 금·원유·구리는 운용 자금</p>${CFT_MAIN.filter(k => net[k]).map(k => cftRow(k, net[k])).join('')}${cftHistory()}<p class="small muted" style="margin:8px 0 0">수준보다 <b>6주 변화</b>를 보세요(금요일 발표, 약 3일 지연)</p></div>`;
 }
 
 /* ───────── 만기별 예상 범위 · 실적 발표 ───────── */
@@ -170,7 +170,7 @@ function emBlock(em, earnDate) {
   const today = new Date().toISOString().slice(0, 10), rows = (em.rows || []).filter(r => r[0] >= today); if (!rows.length) return '<p class="muted small">남은 만기 자료가 없습니다.</p>';
   loadEmCheck(); const wide = r => { const s = emStat(daysLeft(r[0])); return s ? `<div class="small muted">90% ${emRange(spot, [r[0], r[1], r[2] * s.m90])}</div>` : ''; };
   const spot = em.spot, tr = r => `<tr><td>${dLabel(r[0])}<div class="small muted">${daysLeft(r[0])}일${r[3] ? ' · 호가 넓음' : ''}</div></td><td class="n">±${(r[2] / spot * 100).toFixed(1)}%</td><td class="n">${emRange(spot, r)}${wide(r)}</td></tr>`, head = '<thead><tr><th>만기일</th><th class="n">예상 폭</th><th class="n">범위</th></tr></thead>';
-  return `<p class="small muted" style="margin:0 0 6px">기준 가격 <b>${spot.toLocaleString('en-US', { maximumFractionDigits: 2 })}</b> (${esc(em.asof)} 호가)${em.proxy ? ' · ' + esc(em.proxy) + ' ETF 기준' : ''}</p>${coneChart(em, earnDate)}<div class="tw"><table>${head}<tbody>${rows.slice(0, 6).map(tr).join('')}</tbody></table></div>${rows.length > 6 ? `<details style="margin-top:6px"><summary class="small b" style="cursor:pointer">먼 만기 ${rows.length - 6}개 더 보기</summary><div class="tw"><table>${head}<tbody>${rows.slice(6).map(tr).join('')}</tbody></table></div></details>` : ''}<p class="small muted" style="margin:8px 0 0">등가격 콜+풋 가격으로 계산한 <b>시장이 값 매긴 변동폭</b>입니다. 방향이나 목표가가 아닙니다. ${emNote()} 자료: Nasdaq 옵션 호가.</p>`;
+  return `<p class="small muted" style="margin:0 0 6px">기준 가격 <b>${spot.toLocaleString('en-US', { maximumFractionDigits: 2 })}</b> (${esc(em.asof)} 호가)${em.proxy ? ' · ' + esc(em.proxy) + ' ETF 기준' : ''}</p>${coneChart(em, earnDate)}<div class="tw"><table>${head}<tbody>${rows.slice(0, 6).map(tr).join('')}</tbody></table></div>${rows.length > 6 ? `<details style="margin-top:6px"><summary class="small b" style="cursor:pointer">먼 만기 ${rows.length - 6}개 더 보기</summary><div class="tw"><table>${head}<tbody>${rows.slice(6).map(tr).join('')}</tbody></table></div></details>` : ''}<p class="small muted" style="margin:8px 0 0">시장이 값 매긴 변동폭(방향·목표가 아님) ${emNote()}</p>`;
 }
 function emNote() {
   const H = EMCHK && EMCHK.horizons; if (!H) return '범위 안에서 끝날 가능성은 대략 60%라 벗어나는 일이 흔합니다.';
@@ -190,10 +190,10 @@ function earnCard(sym, d) {
   let h = `<div class="card"><h2>실적 발표 <span class="muted small">다음 일정 · 예상 등락 범위 · 참고</span></h2>`;
   if (n) h += `<div class="row" style="align-items:baseline"><b style="font-size:1.3rem">${esc(n.d)}</b><span>${daysLeft(n.d) === 0 ? '오늘' : daysLeft(n.d) + '일 남음'}</span>${pill(n.src === 'calendar' ? '일정 등록' : '추정일', n.src === 'calendar' ? 'good' : 'warn')}${when ? pill(when, 'mut') : ''}</div>${n.src !== 'calendar' ? '<p class="small muted" style="margin:4px 0 0">일정표에 아직 올라오지 않아 지난해 같은 분기 발표일을 기준으로 추정한 날짜입니다. 실제와 며칠~몇 주 다를 수 있습니다.</p>' : ''}`;
   else h += '<p class="muted small" style="margin:0">다음 발표일을 알 수 없습니다.</p>';
-  if (mv) h += `<dl class="kv" style="margin-top:10px"><dt>실적일이 들어간 첫 만기(${dLabel(mv.after[0])})까지 예상 폭</dt><dd>±${(mv.pct * 100).toFixed(1)}%</dd><dt>그 범위</dt><dd>${emRange(d.em.spot, mv.after)}</dd>${mv.event != null ? `<dt>그중 실적 발표분 추정</dt><dd><b>±${(mv.event * 100).toFixed(1)}%</b></dd>` : ''}</dl><p class="small muted" style="margin:4px 0 0">만기까지의 폭에는 발표 전 평범한 날들의 움직임도 포함됩니다.${mv.event != null ? ' 발표분은 앞뒤 만기 가격 차이로 나눈 추정치입니다.' : ''}</p>`;
+  if (mv) h += `<dl class="kv" style="margin-top:10px"><dt>실적일이 들어간 첫 만기(${dLabel(mv.after[0])})까지 예상 폭</dt><dd>±${(mv.pct * 100).toFixed(1)}%</dd><dt>그 범위</dt><dd>${emRange(d.em.spot, mv.after)}</dd>${mv.event != null ? `<dt>그중 실적 발표분 추정</dt><dd><b>±${(mv.event * 100).toFixed(1)}%</b></dd>` : ''}</dl>`;
   else if (n) h += '<p class="small muted" style="margin:8px 0 0">발표일에 가까운 옵션 만기가 아직 없어 예상 폭을 따로 계산하지 못했습니다.</p>';
   if (past.length) h += `<details style="margin-top:8px"><summary class="small b" style="cursor:pointer">지난 발표 때 실제 움직임${avg != null ? ' · 평균 ±' + (avg * 100).toFixed(1) + '%' : ''}</summary><p class="small muted" style="margin:0 0 4px">발표 전날→다음날 종가</p><div class="tw"><table><thead><tr><th>발표일</th><th class="n">주가</th><th class="n">EPS</th><th class="n">예상 대비</th></tr></thead><tbody>${past.map(p => `<tr><td>${dLabel(p.d)}</td><td class="n ${cls(p.move)}">${F.pct(p.move)}</td><td class="n">${p.eps != null ? p.eps.toFixed(2) : '–'}</td><td class="n ${cls(p.surprise)}">${p.surprise != null ? (p.surprise > 0 ? '+' : '') + p.surprise.toFixed(1) + '%' : '–'}</td></tr>`).join('')}</tbody></table></div></details>`;
-  return h + '<p class="small muted" style="margin:8px 0 0">과거 반응과 옵션 가격은 다음 발표 결과를 알려 주지 않습니다. 점수에는 반영하지 않습니다.</p></div>';
+  return h + '</div>';
 }
 function earnList(days) {   // 관심종목의 다가오는 실적 발표
   const d = POS.earnings; loadPos('earnings'); const today = new Date().toISOString().slice(0, 10), mine = new Set(watchSyms());
@@ -222,7 +222,7 @@ function flowCard(sym, d) {
   let h = `<div class="card"><h2>공매도·기관 수급 <span class="muted small">${sv.length ? `공매도 비중 ${(sv.at(-1)[1] / sv.at(-1)[2] * 100).toFixed(0)}%` : ''}${ins && ins.pct != null ? ` · 기관 보유 ${ins.pct.toFixed(0)}%` : ''} · 참고</span></h2>`;
   if (sv.length) {
     const ser = sv.map(r => r[1] / r[2] * 100), last = ser.at(-1), n = Math.min(20, ser.length), avg = ser.slice(-n).reduce((a, b) => a + b, 0) / n;
-    h += `<h3 style="margin-top:0">일별 공매도 거래 비중</h3><button class="sig" data-dt="sv:${esc(sym)}" style="grid-template-columns:1fr auto;width:100%;background:none;border:0;border-bottom:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer"><div><div>${esc(sv.at(-1)[0])} <span class="muted small">›</span></div><div class="small muted">최근 ${n}일 평균 ${avg.toFixed(1)}%</div>${wkSpark(ser.slice(-40), true, true)}</div><div class="right"><b>${last.toFixed(1)}%</b></div></button><p class="small muted" style="margin:4px 0 8px">하루 거래 중 공매도로 체결된 비율입니다(FINRA 장외 보고 기준). 시장조성자의 거래도 포함돼 <b>이 비율이 곧 숏 포지션 규모는 아닙니다</b>.</p>`;
+    h += `<h3 style="margin-top:0">일별 공매도 거래 비중</h3><button class="sig" data-dt="sv:${esc(sym)}" style="grid-template-columns:1fr auto;width:100%;background:none;border:0;border-bottom:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer"><div><div>${esc(sv.at(-1)[0])} <span class="muted small">›</span></div><div class="small muted">최근 ${n}일 평균 ${avg.toFixed(1)}%</div>${wkSpark(ser.slice(-40), true, true)}</div><div class="right"><b>${last.toFixed(1)}%</b></div></button><p class="small muted" style="margin:4px 0 8px">하루 거래 중 공매도 체결 비율 · 시장조성자 거래 포함이라 숏 포지션 규모는 아닙니다</p>`;
   }
   if (si.length) {
     const a = si[0], b = si[1], chg = b && b[1] ? a[1] / b[1] - 1 : null;
@@ -232,7 +232,7 @@ function flowCard(sym, d) {
     const H = ins.holders || {}, g = k => (H[k] && H[k][0] != null && isFinite(+H[k][0]) ? +H[k][0] : null), inc = g('Increased Positions'), dec = g('Decreased Positions'), tot = (inc || 0) + (dec || 0);
     h += `<h3>기관 보유 <span class="muted small">13F 기반 · 분기 지연</span></h3><dl class="kv"><dt>기관 보유 비율</dt><dd>${ins.pct != null ? ins.pct.toFixed(1) + '%' : '–'}</dd><dt>지분을 늘린 / 줄인 기관</dt><dd>${inc != null ? inc.toLocaleString() : '–'} / ${dec != null ? dec.toLocaleString() : '–'}</dd><dt>새로 산 / 전부 판 기관</dt><dd>${g('New Positions') != null ? g('New Positions').toLocaleString() : '–'} / ${g('Sold Out Positions') != null ? g('Sold Out Positions').toLocaleString() : '–'}</dd></dl>${tot ? `<div class="pc" style="margin-top:6px"><i class="pc-c" style="width:${(inc / tot * 100).toFixed(1)}%"></i></div><div class="row small" style="justify-content:space-between"><span>늘림</span><span>줄임</span></div>` : ''}<details style="margin-top:6px"><summary class="small b" style="cursor:pointer">상위 보유 기관</summary><div class="tw"><table><thead><tr><th>기관</th><th class="n">보유 주식</th><th class="n">변화</th></tr></thead><tbody>${(ins.top || []).map(t => `<tr><td>${esc(t.name)}<div class="small muted">${esc(t.date)}</div></td><td class="n">${qty(t.shares)}</td><td class="n ${cls(t.chg)}">${sgn(t.chg)}</td></tr>`).join('')}</tbody></table></div></details><p class="small muted" style="margin:6px 0 0">보유 공시는 분기말 기준이라 최대 몇 달 늦습니다. 출처: Nasdaq 공개 자료.</p>`;
   }
-  h += `<p class="small muted" style="margin:8px 0 0">개인 투자자의 미국 주식 보유·매매는 무료 공개 자료가 없습니다.</p></div>`;
+  h += `</div>`;
   return h;
 }
 function krCard(sym, d) {
@@ -242,5 +242,5 @@ function krCard(sym, d) {
   return `<div class="card"><h2>투자자별 순매매 <span class="muted small">개인·기관·외국인 · 일별 · 참고</span></h2>${staleNote(d.t)}
   <div class="tw"><table><thead><tr><th>구분</th><th class="n">최근일</th><th class="n">5일</th><th class="n">20일</th></tr></thead><tbody>${G.map(([nm, i]) => `<tr><td><b>${nm}</b></td><td class="n ${cls(r.at(-1)[i])}">${sgn(r.at(-1)[i])}</td><td class="n ${cls(sum(i, 5))}">${sgn(sum(i, 5))}</td><td class="n ${cls(sum(i, 20))}">${sgn(sum(i, 20))}</td></tr>`).join('')}</tbody></table></div>
   <h3>누적 순매수 흐름 <span class="muted small">최근 ${r.length}거래일 · 눌러서 상세</span></h3>${G.map(([nm, i, k]) => { const c = cum(i); return `<button class="sig" data-dt="kr:${esc(sym)}:${k}" style="grid-template-columns:1fr auto;width:100%;background:none;border:0;border-bottom:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer"><div><div>${nm} <span class="muted small">›</span></div>${wkSpark(c, true, true)}</div><div class="right"><b class="${cls(c.at(-1))}">${sgn(c.at(-1))}</b><div class="small muted">누적(주)</div></div></button>`; }).join('')}
-  <p class="small muted" style="margin:8px 0 0">외국인 보유율 ${r.at(-1)[5] != null ? r.at(-1)[5].toFixed(2) + '%' : '–'} · 기준일 ${esc(r.at(-1)[0])} · 수량은 주(株) 기준, +는 순매수입니다. 매수 주체가 사고판 사실일 뿐 앞으로의 방향을 뜻하지 않습니다. 출처: 네이버 금융.</p></div>`;
+  <p class="small muted" style="margin:8px 0 0">외국인 보유율 ${r.at(-1)[5] != null ? r.at(-1)[5].toFixed(2) + '%' : '–'} · 기준일 ${esc(r.at(-1)[0])} · +는 순매수(주)</p></div>`;
 }

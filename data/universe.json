@@ -18,5 +18,6 @@
     { "sym": "005930.KS", "lev": 1, "type": "stock", "beta": 1.1, "name": "삼성전자" },
     { "sym": "000660.KS", "lev": 1, "type": "stock", "beta": 1.4, "name": "SK하이닉스" },
     { "sym": "069500.KS", "lev": 1, "type": "etf", "beta": 1, "name": "KODEX 200" }
-  ]
+  ],
+  "pos_extra": ["INTC", "AMD", "AVGO", "AAPL", "PLTR", "NFLX", "MU", "TSM"]
 }
