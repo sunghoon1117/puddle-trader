@@ -283,3 +283,34 @@ function ddCard(sym) {
   <div class="row" style="margin:8px 0"><button class="btn sm" data-dt="dd:${esc(sym)}">하락률 추이 보기</button></div>
   ${top.length ? `<h3>과거 큰 하락 구간 (${w && w.lev > 1 ? '-30%' : '-15%'} 이상, 깊은 순)</h3><div class="tw"><table><thead><tr><th>고점일</th><th>바닥일</th><th class="n">하락</th><th class="n">회복</th></tr></thead><tbody>${top.map(e => `<tr><td>${esc(d[e.pk])}</td><td>${esc(d[e.tr])}</td><td class="n neg">${F.pct(e.depth, 0)}</td><td class="n">${e.rec == null ? '<span class="muted">진행 중</span>' : days(e.pk, e.rec).toLocaleString() + '일'}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="margin:6px 0 0">회복 = 고점에서 다시 그 가격으로 돌아오기까지 걸린 기간. 낙폭이 크다고 싸다는 뜻이 아닙니다. 회복하지 못한 종목·상장폐지 종목은 이 앱에 남아 있지 않아(생존편향) 실제보다 낙관적으로 보일 수 있습니다. 점수에는 반영하지 않는 참고 정보입니다.</p>` : '<p class="small muted" style="margin:0">기준 이상의 큰 하락 구간이 없었습니다.</p>'}</div>`;
 }
+
+/* ───────── 주요 뉴스(참고 정보, 점수·신호에는 쓰지 않음) ─────────
+   선별은 워커(worker/news.js)가 한다: 주요 통신·경제 매체만, 의견·홍보성 제목 제외, 사건성이 있거나 두 매체 이상이 다룬 기사만. 제목·출처·링크는 원문 그대로. */
+const NEWS = {};   // 키 → { at, d, busy, failAt }  (d 는 마지막으로 받은 선별 결과)
+const NEWS_IDB = () => IDB.set('news', Object.fromEntries(Object.entries(NEWS).filter(([, o]) => o.d).sort((a, b) => b[1].at - a[1].at).slice(0, 40).map(([k, o]) => [k, { at: o.at, d: o.d }])));
+const newsItems = a => Array.isArray(a) ? a.slice(0, 6).filter(x => x && typeof x.title === 'string' && /^https:\/\//i.test(String(x.link)) && isFinite(+x.t)).map(x => ({ title: String(x.title).slice(0, 200), link: String(x.link), src: String(x.src || '').slice(0, 40), t: +x.t, n: Math.min(9, Math.max(1, +x.n || 1)) })) : null;
+async function loadNews(key, path) {
+  const o = NEWS[key] || (NEWS[key] = {}), b = proxyBase(); if (!b || o.busy || (o.d && Date.now() - o.at < 10 * 6e4) || (o.failAt && Date.now() - o.failAt < 2 * 6e4)) return;
+  o.busy = true;
+  try {
+    const j = await jget(b + path, 15000), d = key === 'm' ? { us: newsItems(j.us), kr: newsItems(j.kr), fed: newsItems(j.fed) } : { items: newsItems(j.items) };
+    if (Object.values(d).every(v => v == null)) throw new Error('empty');
+    o.d = d; o.at = Date.now(); o.failAt = 0; NEWS_IDB();
+  } catch (e) { o.failAt = Date.now(); }
+  finally { o.busy = false; if (view === 'stock' || view === 'market') softRender(); }
+}
+const newsAgo = t => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 60 ? Math.max(1, m) + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : Math.floor(m / 1440) + '일 전'; };
+const newsRow = x => `<a class="newsrow" href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener noreferrer"><span class="nt">${esc(x.title)}</span><span class="small muted">${esc(x.src)}${x.n > 1 ? ' · ' + x.n + '개 매체 보도' : ''} · ${esc(newsAgo(x.t))}</span></a>`;
+const NEWS_NOTE = '<p class="small muted" style="margin:8px 0 0">주요 통신·경제 매체의 기사 중 실적·등급·인수·소송·규제 같은 사건이거나 두 매체 이상이 다룬 것만 골랐습니다. 제목은 원문 그대로이고(미국 기사는 영어) 눌러서 원문을 확인하세요. 점수·신호에는 반영하지 않는 참고 정보입니다.</p>';
+function newsState(o, shown) { return shown ? '' : o.busy || !o.d && !o.failAt ? '<p class="small muted" style="margin:0">불러오는 중…</p>' : !o.d ? '<p class="small muted" style="margin:0">뉴스를 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.</p>' : ''; }
+function newsCard(w) {
+  const kr = isKR(w.sym), key = w.sym, path = `/api/news?s=${encodeURIComponent(w.sym)}${kr && w.name ? '&n=' + encodeURIComponent(w.name) : ''}${w.type === 'etf' ? '&t=etf' : ''}`;
+  loadNews(key, path); const o = NEWS[key] || {}, it = o.d && o.d.items;
+  const sum = it ? (it.length ? it.length + '건 · 최신 ' + esc(it[0].src) + ' ' + esc(newsAgo(Math.max(...it.map(x => x.t)))) : '최근 3일 주요 기사 없음') : '';
+  return `<div class="card"><h2>주요 뉴스 <span class="muted small">${sum}</span></h2>${it && it.length ? it.map(newsRow).join('') : it ? '<p class="small muted" style="margin:0">최근 3일 안에 믿을 만한 매체의 중요한 기사가 없습니다.</p>' : newsState(o, false)}${NEWS_NOTE}</div>`;
+}
+function newsMarketCard() {
+  loadNews('m', '/api/news?m=1'); const o = NEWS.m || {}, d = o.d, sec = (nm, a) => a == null ? `<h3 class="newsh">${nm}</h3><p class="small muted" style="margin:0">불러오지 못했습니다.</p>` : a.length ? `<h3 class="newsh">${nm}</h3>${a.map(newsRow).join('')}` : '';
+  const body = d ? (sec('연준 공식 발표(최근 7일)', d.fed) + sec('미국 시장', d.us) + sec('한국 시장', d.kr)) || '<p class="small muted" style="margin:0">최근 하루 안에 중요한 기사가 없습니다.</p>' : newsState(o, false);
+  return `<div class="card full"><h2>시장 주요 뉴스 <span class="muted small">${d ? '최근 하루' : ''}</span></h2>${body}${NEWS_NOTE}</div>`;
+}

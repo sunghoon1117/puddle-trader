@@ -1,7 +1,8 @@
 // Cloudflare Worker 시세 프록시 — 앱이 장중 시세·종목 검색·재무 원자료를 받는 곳.
 // 배포: cd worker && npx wrangler deploy  (주소는 data/live.json 과 index.html 의 CSP connect-src 에 같이 적는다)
-// 엔드포인트: /api/batch · /api/ext · /api/chart · /api/search · /api/fund  (모두 GET, 야후 공개 시세만 중계, 비밀 키 없음)
+// 엔드포인트: /api/batch · /api/ext · /api/news(뉴스 선별, news.js) · /api/chart · /api/search · /api/fund  (모두 GET, 야후 공개 시세만 중계, 비밀 키 없음)
 // Origin 확인은 다른 웹페이지가 가져다 쓰는 것을 막을 뿐 인증이 아니다(직접 요청은 헤더를 흉내 낼 수 있음) → 접속 IP 당 속도 제한을 함께 둔다.
+import { parseRss, pickNews, pickOfficial, relevance, withDomainSource } from './news.js';
 const HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
 const UA = { 'user-agent': 'puddle-trader/1.0 (personal research)' };
 const SYM = /^(?!\.)(?=.*[A-Z0-9])(?!.*\.\.)[A-Z0-9.^=-]{1,15}$/;   // 점만 있는 값·'..' 는 상위 경로로 해석될 수 있어 거부
@@ -53,7 +54,7 @@ async function handle(req, env) {
     const u = new URL(req.url), origin = req.headers.get('origin') || '', allowed = okOrigin(origin, env);
     const H = { 'content-type': 'application/json; charset=utf-8', ...SEC_HEADERS, vary: 'origin', ...(allowed ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET' } : {}) };
     const reply = (body, status = 200, maxAge = 0) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { ...H, 'cache-control': maxAge ? 'public, max-age=' + maxAge : 'no-store' } });
-    if (!['/api/batch', '/api/ext', '/api/chart', '/api/search', '/api/fund'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
+    if (!['/api/batch', '/api/ext', '/api/news', '/api/chart', '/api/search', '/api/fund'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
     if (!allowed) return reply({ error: 'forbidden' }, 403);   // 앱 주소·로컬 개발만 허용
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     if (req.method !== 'GET') return reply({ error: 'method not allowed' }, 405);
@@ -91,6 +92,31 @@ async function handle(req, env) {
         return null;
       };
       return reply(Object.fromEntries((await Promise.all(syms.map(one))).filter(Boolean)), 200, 20);
+    }
+    if (u.pathname === '/api/news') {   // 주요 뉴스: 믿을 만한 매체의 중요한 기사만(선별 규칙은 news.js). 제목·출처·링크는 원문 그대로
+      const now = Math.floor(Date.now() / 1000), rss = async (url, ttl) => { for (let i = 0; ; i++) { const r = await fetch(url, { headers: UA, cf: { cacheTtl: ttl, cacheEverything: true } }); if (r.ok) return parseRss(await r.text()); if (i || ![429, 500, 502, 503].includes(r.status)) throw new Error(r.status); await new Promise(f => setTimeout(f, 700)); } };   // 일시 오류(제한·과부하)는 한 번만 다시 시도하고, 그래도 안 되면 포기(접근 제한을 우회하지 않는다)
+      const gn = (q, ko) => rss(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${ko ? 'ko&gl=KR&ceid=KR:ko' : 'en-US&gl=US&ceid=US:en'}`, 600);
+      const krFeeds = async () => { const r = await Promise.allSettled([['https://www.yna.co.kr/rss/economy.xml', '연합뉴스'], ['https://www.mk.co.kr/rss/50200011/', '매일경제']].map(async ([f, src]) => (await rss(f, 600)).map(x => ({ ...x, src })))); const a = r.filter(x => x.status === 'fulfilled').flatMap(x => x.value); return a.length ? a : null; };   // 구글 뉴스가 막히면 연합뉴스·매일경제 경제 기사 목록에서 고른다
+      if (u.searchParams.get('m')) {   // 시장 전체: 미국·한국 시장 기사 + 연준 공식 발표
+        const [us, kr, fed] = await Promise.allSettled([gn('Wall Street stocks OR "Federal Reserve" OR "Treasury yields" when:1d', false), gn('코스피 OR 증시 when:1d', true).catch(async () => { const a = await krFeeds(); if (!a) throw new Error('kr'); return a.filter(x => /코스피|코스닥|증시/.test(x.title)); }), rss('https://www.federalreserve.gov/feeds/press_all.xml', 1800)]);
+        if (us.status !== 'fulfilled' && kr.status !== 'fulfilled' && fed.status !== 'fulfilled') return reply({ error: 'upstream', code: [us, kr, fed].map(r => r.status === 'fulfilled' ? 'ok' : String(r.reason && r.reason.message || r.reason).slice(0, 20)).join(',') }, 502);
+        const ok = r => r.status === 'fulfilled' ? r.value : null;
+        let usItems = ok(us); if (!usItems) { try { usItems = withDomainSource(await rss('https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC&region=US&lang=en-US', 600)); } catch (e) { /* 미국 시장 기사 없음으로 표시 */ } }   // 구글 뉴스가 막히면 야후 지수 헤드라인
+        return reply({ us: usItems && pickNews(usItems, { ko: false, now, maxAgeH: 30, limit: 4 }), kr: ok(kr) && pickNews(ok(kr), { ko: true, now, maxAgeH: 30, limit: 4 }), fed: ok(fed) && pickOfficial(ok(fed), now), at: now }, 200, 300);
+      }
+      const sym = (u.searchParams.get('s') || '').toUpperCase(), name = (u.searchParams.get('n') || '').replace(/[^\p{L}\p{N} .&'+-]/gu, '').trim().slice(0, 30), etf = u.searchParams.get('t') === 'etf', ko = /\.K[SQ]$/.test(sym);
+      if (!SYM.test(sym)) return reply({ error: 'bad request' }, 400);
+      let nm = name;
+      if (!ko && !nm) {   // 미국 종목은 회사 이름을 한 번 찾아 기사 선별에 쓴다(없으면 티커만)
+        try { const r = await fetch(`https://${HOSTS[0]}/v1/finance/search?q=${encodeURIComponent(sym)}&quotesCount=3&newsCount=0`, { headers: UA, cf: { cacheTtl: 86400, cacheEverything: true } }); if (r.ok) { const q = ((await r.json()).quotes || []).find(x => x.symbol === sym); nm = String((q && (q.shortname || q.longname)) || '').slice(0, 40); } } catch (e) { /* 티커만 */ }
+      }
+      const rel = relevance(sym, nm, ko); if (!rel) return reply({ items: [], at: now }, 200, 300);
+      const first = nm.split(/\s+/)[0], q = ko ? `${nm} when:3d` : `(${sym.split(/[-.^=]/)[0]}${first && first.length >= 4 ? ' OR ' + first : ''}) ${etf ? 'ETF' : 'stock'} when:3d`;
+      let items, via = 'g'; try { items = await gn(q, ko); } catch (e) { items = null; }
+      if (!items && ko) { items = await krFeeds(); via = 'k'; }
+      if (!items && !ko) { try { items = withDomainSource(await rss(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(sym)}&region=US&lang=en-US`, 600)); via = 'y'; } catch (e) { items = null; } }   // 구글 뉴스가 막히면 야후 종목 헤드라인(매체 주소 목록 안의 것만)
+      if (!items) return reply({ error: 'upstream' }, 502);
+      return reply({ items: pickNews(items, { ko, now, maxAgeH: 72, limit: 5, rel }), at: now, via }, 200, 300);
     }
     if (u.pathname === '/api/search') {   // 종목 검색(이름·티커) — 야후 검색 결과에서 주식·ETF만
       const q = (u.searchParams.get('q') || '').trim().slice(0, 40);

@@ -449,7 +449,7 @@ document.addEventListener('touchmove', e => { if (SORT?.on) e.preventDefault(); 
 document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-drag]')) e.preventDefault(); });
 window.addEventListener('click', e => { if (Date.now() - sortedAt < 350) { e.preventDefault(); e.stopPropagation(); } }, true);   // 끌고 놓은 직후의 클릭(종목 선택)은 무시
 // 종목 화면의 참고 카드는 접어 두고 눌러서 편다(제목 줄에 요약). 편 상태는 다시 그려도 유지
-const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·기관'];
+const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·기관', '주요 뉴스'];
 const OPENED = new Set();
 const foldKey = d => view + '|' + (d.querySelector(':scope > summary') || {}).textContent?.replace(/[\d$₩.,%+-]+/g, '').slice(0, 24);
 function foldCards(el) {
@@ -489,6 +489,7 @@ function vStock() {
   h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
   <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div>${krNote}${levNote}</div>
   ${signalCard(w.sym, sm)}
+  ${newsCard(w)}
   ${ddCard(w.sym)}
   ${posCard(w.sym)}
   ${chartCard(w.sym, bars, ta)}
@@ -501,7 +502,7 @@ function vStock() {
   <details class="card">
   <summary class="b sumh">종목 설정</summary><div class="form"><label class="f">레버리지 배율<select id="sLev">${[1, 2, 3].map(x => `<option ${x === w.lev ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="f">시장 베타<input id="sBeta" inputmode="decimal" value="${w.beta ?? 1}"></label><label class="f">유형<select id="sType"><option value="etf" ${w.type === 'etf' ? 'selected' : ''}>ETF</option><option value="stock" ${w.type === 'stock' ? 'selected' : ''}>개별주</option></select></label></div><div class="row" style="margin-top:10px"><button class="btn sm" id="sSave">저장</button><span class="sp"></span><button class="btn sm danger" id="delSym">삭제</button></div></details>`;
   el.innerHTML = h;
-  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '내 가격대 기록', '신호 근거', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '가격 알림', '내부자·기관', '종목 설정']);
+  reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '내 가격대 기록', '신호 근거', '주요 뉴스', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '가격 알림', '내부자·기관', '종목 설정']);
   foldCards(el);
   splitCols(el);
   drawChart(w.sym, bars, ta, ev.map(e => ({ d: Fx.d[e.i + 1], k: e.k })));
@@ -934,7 +935,7 @@ function vMarket() {
   const mn = marketNow(), cn = cnnLive(), tile = (k, n, v, sub) => `<button class="tile" data-dt="${k}"><span>${n}</span><b>${v}</b><span>${sub}</span></button>`;
   const tiles = tile('cnn', 'CNN 공포탐욕', cn ? cn.score.toFixed(1) : '–', cn ? esc(CNN_KO[cn.rating] || cn.rating) : '추이 보기') + tile('fear', '자체 공포지수', mn ? F.n1(mn.fear) : '–', '높을수록 공포') + tile('vixts', 'VIX 기간구조', mn && mn.inv ? mn.inv.toFixed(2) : '–', mn && mn.inv ? (mn.inv >= 1 ? '역전(1 이상)' : '정상(1 미만)') : '추이 보기') + tile('breadth', '섹터 약세 비율', mn ? F.p0(mn.breadth) : '–', '추이 보기');
   let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${mktTable().map(([nm, s, v]) => v ? `${MKT_GRP[s] ? `<tr class="grp"><td colspan="5">${MKT_GRP[s]}</td></tr>` : ''}<tr class="click" data-dt="px:${esc(s)}"><td>${esc(nm)}</td><td class="n">${v.last >= 1000 ? v.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.last.toFixed(2)}</td>${[v.d1, v.m1, v.m3].map(x => `<td class="n ${cls(x)}">${v.y ? (x >= 0 ? '+' : '') + x.toFixed(2) + '%p' : F.pct(x)}</td>`).join('')}</tr>` : '').join('')}${macroRows()}${mgRow}</tbody></table></div></div>`;
-  h += ctaCard() + calCard();
+  h += newsMarketCard() + ctaCard() + calCard();
   el.innerHTML = h;
 }
 
@@ -952,13 +953,15 @@ function macroRows() {
   return '<tr class="grp"><td colspan="5">금리·경제(발표일 기준)</td></tr>' + out;
 }
 async function loadCal(force) { if (!force && CAL && Date.now() - calAt < 6 * 36e5) return; try { CAL = await jget('data/calendar.json?t=' + Math.floor(Date.now() / 6e5), 8000, { cache: 'no-store' }); calAt = Date.now(); IDB.set('cal', CAL); if (view === 'market' || view === 'stock') softRender(); } catch (e) { } }
+const IG_WEEKEND_URL = 'https://www.ig.com/en/indices/markets-indices/weekend-us-tech-100-e1';   // 증권사 CFD 상품 페이지(무료 공식 시세가 없어 링크로만 연결)
 function calCard() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), end = new Date(Date.now() + 14 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
   const ev = (CAL && CAL.events || []).filter(e => e.d >= today && e.d <= end).map(e => ({ d: e.d, t: e.t, title: e.title, sub: e.src + ' · ' + e.et, tag: pill(e.imp, e.imp === '높음' ? 'warn' : 'mut') }));
   const er = earnList(30).map(x => ({ d: x.d, t: x.time === 'pre' ? '장전' : x.time === 'post' ? '장후' : '', title: x.s + ' 실적 발표', sub: '미국 날짜', tag: pill(x.src === 'calendar' ? '일정 등록' : '추정', x.src === 'calendar' ? 'good' : 'warn'), go: x.s }));
-  const all = ev.concat(er).sort((a, b) => a.d.localeCompare(b.d));
+  const all = ev.concat(er).sort((a, b) => a.d.localeCompare(b.d)), wt = etNow(), weekend = wt.wd === 6 || wt.wd === 0 || (wt.wd === 5 && wt.mins >= 960);
+  const igRow = weekend ? `<a class="evrow" href="${IG_WEEKEND_URL}" target="_blank" rel="noopener noreferrer"><span class="evd"><b>주말</b><span class="small muted">${wt.wd === 6 ? '토' : wt.wd === 0 ? '일' : '금 밤'}</span></span><span class="evt">주말 나스닥 보기(IG ‘Weekend US Tech 100’)<span class="small muted">미국 정규장이 닫힌 동안의 증권사 시세 · 새 창 · 참고용 링크</span></span>${pill('링크', 'mut')}</a>` : '';
   const row = e => `<${e.go ? `button data-go="${esc(e.go)}"` : 'div'} class="evrow"><span class="evd"><b>${esc(e.d.slice(5))}</b><span class="small muted">${esc(e.t || '')}</span></span><span class="evt">${esc(e.title)}<span class="small muted">${esc(e.sub)}</span></span>${e.tag}</${e.go ? 'button' : 'div'}>`;
-  return `<div class="card"><h2>일정 <span class="muted small">경제 2주(한국시간) · 관심종목 실적 30일</span></h2>${all.slice(0, 6).map(row).join('') || '<p class="muted small" style="margin:0">예정된 일정이 없거나 불러오지 못했습니다.</p>'}${all.length > 6 ? `<details><summary class="small b" style="cursor:pointer">일정 ${all.length - 6}개 더 보기</summary>${all.slice(6).map(row).join('')}</details>` : ''}<p class="small muted" style="margin:8px 0 0">연준·노동통계국 공식 일정과 Nasdaq 실적 일정(없으면 추정)입니다.</p></div>`;
+  return `<div class="card"><h2>일정 <span class="muted small">경제 2주(한국시간) · 관심종목 실적 30일</span></h2>${igRow}${all.slice(0, 6).map(row).join('') || '<p class="muted small" style="margin:0">예정된 일정이 없거나 불러오지 못했습니다.</p>'}${all.length > 6 ? `<details><summary class="small b" style="cursor:pointer">일정 ${all.length - 6}개 더 보기</summary>${all.slice(6).map(row).join('')}</details>` : ''}<p class="small muted" style="margin:8px 0 0">연준·노동통계국 공식 일정과 Nasdaq 실적 일정(없으면 추정)입니다.</p></div>`;
 }
 
 /* ───────── 가격 알림 (앱이 열려 있거나 백그라운드일 때 확인 — 브라우저 정책상 완전히 종료되면 불가) ───────── */
@@ -1220,7 +1223,7 @@ window.addEventListener('online', () => refresh(false)); window.addEventListener
   applyTheme();
   const h = location.hash.slice(1).split('/'); if (VIEWS.some(v => v[0] === h[0])) { view = h[0]; if (h[1]) curSym = h[1]; }
   render();
-  try { const keys = (await IDB.keys()) || []; await Promise.all(keys.map(async k => { const v = await IDB.get(k); if (!v) return; if (String(k).startsWith('px:')) PX[k.slice(3)] = v; else if (k === 'man') MAN = v; else if (k === 'fund') FUND = v; else if (k === 'bt') RES = v; else if (k === 'tr') TR = v; else if (k === 'cnn') CNN = v; else if (k === 'ext') EXT = v; else if (k === 'cal') CAL = v; else if (k === 'mac') MAC = v; })); } catch (e) { }
+  try { const keys = (await IDB.keys()) || []; await Promise.all(keys.map(async k => { const v = await IDB.get(k); if (!v) return; if (String(k).startsWith('px:')) PX[k.slice(3)] = v; else if (k === 'man') MAN = v; else if (k === 'fund') FUND = v; else if (k === 'bt') RES = v; else if (k === 'tr') TR = v; else if (k === 'cnn') CNN = v; else if (k === 'ext') EXT = v; else if (k === 'cal') CAL = v; else if (k === 'mac') MAC = v; else if (k === 'news' && v && typeof v === 'object') Object.assign(NEWS, v); })); } catch (e) { }
   try { LIVE_URL = okProxy((await jget('data/live.json?t=' + Date.now(), 4000, { cache: 'no-store' })).live); } catch (e) { }
   recompute(); render();                         // 저장된 마지막 데이터로 즉시 표시(오프라인에서도 동작)
   await refresh(false);                           // 이어서 최신화
