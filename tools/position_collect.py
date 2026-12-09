@@ -445,6 +445,44 @@ def option_flows(ch, picks, rate, oi=None):
             "expiries": [{"d": d, "rows": pack(per[d])} for d in picks if per.get(d)], "all": pack(total)}
 
 
+# ───────── 배당·분할 일정 (Nasdaq) ─────────
+def mdy(s):
+    try:
+        return dt.datetime.strptime(str(s).strip(), "%m/%d/%Y").date().isoformat()
+    except Exception:
+        return None
+
+
+def pct_num(s):
+    try:
+        return float(str(s).replace("%", "").replace("$", "").replace(",", ""))
+    except Exception:
+        return None
+
+
+def dividends(sym, etf):
+    """가장 최근·다가오는 배당락일, 지급일, 1회 금액, 연 배당과 수익률 — {ex, pay, amt, ann, yld}"""
+    j = json.loads(get(f"https://api.nasdaq.com/api/quote/{urllib.parse.quote(sym)}/dividends?assetclass={'etf' if etf else 'stocks'}", "nasdaq", 30))
+    d = (j.get("data") or {})
+    ex = mdy(d.get("exDividendDate"))
+    if not ex:
+        return None
+    rows = ((d.get("dividends") or {}).get("rows")) or []
+    amt = next((pct_num(r.get("amount")) for r in rows if mdy(r.get("exOrEffDate")) == ex), None)
+    return {"ex": ex, "pay": mdy(d.get("dividendPaymentDate")), "amt": amt, "ann": pct_num(d.get("annualizedDividend")), "yld": pct_num(d.get("yield"))}
+
+
+def splits_upcoming():
+    """앞으로의 주식 분할·병합 일정(전체) → [{s, name, ratio, d}]"""
+    j = json.loads(get("https://api.nasdaq.com/api/calendar/splits", "nasdaq", 30))
+    out = []
+    for r in ((j.get("data") or {}).get("rows")) or []:
+        d = mdy(r.get("executionDate"))
+        if d and r.get("symbol"):
+            out.append({"s": r["symbol"], "name": str(r.get("name", ""))[:60], "ratio": str(r.get("ratio", "")), "d": d})
+    return out
+
+
 # ───────── 실적 발표일·과거 반응 ─────────
 def earnings_calendar(syms, today, days=21):
     """가까운 3주 동안 Nasdaq 실적 일정에 올라온 종목 → {심볼: (날짜, 장전/장후)}"""
@@ -690,6 +728,9 @@ def main():
     days = sorted(shv.get("days", {}))
 
     stocks = {w["sym"] for w in us if w.get("type") == "stock"}
+    sp = run("분할 일정", splits_upcoming)
+    if sp is not None:
+        dump("pos/splits.json", {"t": int(time.time()), "items": sp}); files.append("splits.json")
     cal = run("실적 일정", lambda: earnings_calendar(stocks, today)) or {}
     upcoming, chains, ois = [], {}, {}
     irx = last_close("^IRX")
@@ -722,6 +763,9 @@ def main():
                     cur["em"] = em
             else:
                 print(f"{s}: 호가·거래가 아직 비어 있어 이전 옵션 호가 유지")
+        dv = run(f"{s} 배당", lambda: dividends(s, w.get("type") == "etf"))
+        if dv:
+            cur["div"] = dv
         er = run(f"{s} 실적", lambda: earnings(s, cal, today)) if w.get("type") == "stock" else None
         if er:
             cur["earn"] = er

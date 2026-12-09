@@ -166,7 +166,7 @@ def check_options(uni, px):
     ahead = [e for e in cal.get("events", []) if "FOMC" in str(e) and TODAY.isoformat() <= str(e.get("d", "")) <= (TODAY + dt.timedelta(days=75)).isoformat()]
     add("cal", "연준 회의 일정이 앞으로 75일 안에 있음", bool(ahead), f"{len(ahead)}건" if ahead else "일정 없음")
     mac = local("macro.json", {})
-    old = [k for k, v in (mac.get("series") or {}).items() if (TODAY - dt.date.fromisoformat(v["d"][-1])).days > (75 if k == "UNRATE" else 20)]
+    old = [k for k, v in (mac.get("series") or {}).items() if (TODAY - dt.date.fromisoformat(v["d"][-1])).days > (75 if k in ("UNRATE", "CPIAUCSL", "WPSFD49207", "PAYEMS", "JTSJOL") else 20)]   # 월간 지표는 발표가 한 달에 한 번
     add("macro", "금리·경제지표가 최신", mac.get("series") and not old, ", ".join(old) or f"{len(mac.get('series', {}))}개")
     notes = [str(x) for x in mac.get("notes") or []]
     t10 = ((mac.get("series") or {}).get("T10Y") or {}).get("d") or [None]

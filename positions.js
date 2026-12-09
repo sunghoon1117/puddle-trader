@@ -22,7 +22,7 @@ const staleNote = t => { if (!t) return ''; const h = (Date.now() / 1000 - t) / 
 
 /* ───────── 옵션 행사가별 막대 그래프(미결제약정 · 감마 추정 · 거래량) ───────── */
 const OPT_TAB = {}, OPT_ZOOM = {};
-const OPT_TABS = [['oi', '미결제약정'], ['gex', '감마(GEX) 추정·참고']];
+const OPT_TABS = [['oi', '미결제약정']];   // 감마 추정 탭은 과거 확인에서 효과가 없어 삭제(2026-12-10)
 const OPT_ZOOMS = [['n', '좁게', .1], ['m', '보통', .25], ['w', '넓게', .4]];
 const money1 = k => { const v = Math.abs(k) * 1000, s = k < 0 ? '-' : ''; return s + (v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v / 1e3) + 'K'); };   // k: 천 달러
 const nf = v => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -75,7 +75,7 @@ function optBlock(key, o, opts) {
   const fr = flow ? (sel === 'all' ? flow.all : ((flow.expiries || []).find(x => x.d === sel) || {}).rows) : null;
   const at = { vol: [1, 2], gex: [3, 4], dex: [5, 6] }[mode], rows = mode === 'oi' ? oiRows : !fr || (fr[0] && fr[0].length <= at[1]) ? null : fr.map(r => [r[0], r[at[0]], r[at[1]]]);
   const chip = (attr, v, on, text) => `<button class="chip" ${attr}="${esc(key)}|${esc(v)}" aria-pressed="${on}">${text}</button>`;
-  let h = `<div class="chips gx-tabs">${OPT_TABS.map(([k, n]) => chip('data-ptab', k, mode === k, n)).join('')}</div>`;
+  let h = OPT_TABS.length > 1 ? `<div class="chips gx-tabs">${OPT_TABS.map(([k, n]) => chip('data-ptab', k, mode === k, n)).join('')}</div>` : '';
   h += `<div class="chips" style="margin-bottom:6px">${live.map(x => chip('data-pexp', x.d, sel === x.d, `${esc(String(x.d).slice(5).replace('-', '/'))}${x.monthly ? '·월' : ''} <span class="small muted">${daysLeft(x.d)}일</span>`)).join('')}${chip('data-pexp', 'all', sel === 'all', '전체 만기')}</div>`;
   const g = rows ? optBars(rows, spot, mode, zoom, opts.wide) : { html: `<p class="muted small">${flow ? '이 만기의 자료가 없습니다. 다른 만기를 눌러 보세요.' : '이 지수는 감마·델타·거래량 자료가 없습니다. 미결제약정만 표시합니다.'}</p>` };
   if (proxy && rows) h += `<p class="small muted" style="margin:0 0 4px">이 보기는 <b>${esc(proxy)} ETF 기준</b>입니다(행사가도 ${esc(proxy)} 가격).</p>`;
@@ -226,8 +226,7 @@ function posCard(sym) {
   let h = earn ? `<div class="card"><h2>실적·예상 범위 <span class="muted small">${esc(sum || '참고')}</span></h2>${body(earn)}${range ? '<h3>만기별 예상 범위 <span class="muted small">옵션 가격 기준</span></h3>' + range : ''}</div>`
     : range ? `<div class="card"><h2>만기별 예상 범위 <span class="muted small">${esc(sum || '옵션 가격 기준')}</span></h2>${range}</div>` : '';
   if (d.opt) { const w = d.opt.walls || {}, c = w.call && w.call[0], p = w.put && w.put[0]; h += `<div class="card"><h2>옵션 포지션 <span class="muted small">${c && p ? `전체 만기 최다: 콜 ${nf(c[0])} · 풋 ${nf(p[0])}` : '행사가별 그래프'}</span></h2>${staleNote(d.t)}${optBlock('s:' + sym, d.opt, { flow: d.flow, spot: freshSpot(sym, d.flow && d.flow.asof) })}${premBlock(d)}</div>`; }
-  const lev = levCard(sym), flow = flowCard(sym, d);
-  return h + (flow && lev ? flow.replace(/<\/div>$/, '<h3>레버리지 ETF 쏠림</h3>' + body(lev) + '</div>') : flow || lev);
+  return h + divCard(sym, d) + (flowCard(sym, d) || '');   // 레버리지 ETF 쏠림 카드는 삭제(2026-12-10)
 }
 function flowCard(sym, d) {
   const sv = (d.shortVol || []).filter(r => r[2] > 0), si = d.shortInt || [], ins = d.inst; if (!sv.length && !si.length && !ins) return '';

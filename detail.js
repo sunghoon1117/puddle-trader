@@ -359,3 +359,62 @@ function ledgerReview() {
   }
   return h;
 }
+
+/* ───────── 추가 기능 4가지(2026-12-10): 오늘 한 줄 요약 · 보유 종목 실적 D-day · 배당·분할 일정 · 종목 비교 ───────── */
+// 1) 오늘 한 줄 요약: 오늘 움직임 + 시장 대비 + 최근 흐름 + 가장 최근 주요 뉴스 제목(있으면)
+function daySummary(w) {
+  const a = PX[w.sym]; if (!a || a.c.length < 22) return '';
+  const c = a.c, n = c.length, d1 = c[n - 1] / c[n - 2] - 1, d5 = c[n - 1] / c[n - 6] - 1, d21 = c[n - 1] / c[n - 22] - 1;
+  const bs = isKR(w.sym) ? '^KS11' : (w.sym === 'QQQ' ? 'SPY' : 'QQQ'), b = PX[bs], bn = { '^KS11': 'KOSPI', QQQ: '나스닥', SPY: 'S&P500' }[bs];
+  const rel = b && b.c.length > 2 && b.d.at(-1) === a.d.at(-1) ? d1 - (b.c.at(-1) / b.c.at(-2) - 1) : null;
+  const hi = Math.max(...c.slice(-252)), dd = c[n - 1] / hi - 1, nw = NEWS[w.sym] && NEWS[w.sym].d && NEWS[w.sym].d.items && NEWS[w.sym].d.items[0];
+  const pf = POS[posFile(w.sym)], nx = pf && pf.earn && pf.earn.next, ed = nx && nx.d ? daysLeft(nx.d) : null;
+  const l1 = `${F.pct(d1)} 오늘${rel != null ? ` · ${bn} 대비 ${(rel >= 0 ? '+' : '') + (rel * 100).toFixed(1)}%p` : ''}`;
+  const l2 = `최근 5일 ${F.pct(d5)} · 1개월 ${F.pct(d21)} · 52주 고점 대비 ${F.pct(dd)}`;
+  return `<div class="card"><h2>오늘 한 줄 <span class="muted small">${esc(a.d.at(-1))} 기준</span></h2><p style="margin:0;font-weight:700" class="${cls(d1)}">${esc(l1)}</p><p class="small muted" style="margin:4px 0 0">${esc(l2)}${ed != null && ed <= 14 ? ` · <b>실적 발표 ${ed === 0 ? '오늘' : 'D-' + ed}</b>` : ''}</p>${nw ? `<p class="small" style="margin:6px 0 0">최근 뉴스 · ${esc(TRN.map[nw.title] || nw.title)}</p>` : ''}</div>`;
+}
+
+// 2) 보유 종목 실적 D-day(오늘 탭) + 하루 전·당일 알림(알림을 켠 경우, 하루 한 번)
+function earnHoldings() {
+  const out = [], today = new Date().toISOString().slice(0, 10);
+  for (const h of S.holdings || []) { if (isKR(h.sym)) continue; const f = posFile(h.sym); loadPos(f); const nx = POS[f] && POS[f].earn && POS[f].earn.next; if (nx && nx.d && nx.d >= today) { const dl = daysLeft(nx.d); if (dl <= 21) out.push({ sym: h.sym, d: nx.d, dl, est: nx.src !== 'calendar' }); } }
+  return out.sort((a, b) => a.dl - b.dl);
+}
+function earnDdayCard() {
+  const l = earnHoldings(); if (!l.length) return '';
+  try { if (S.settings.notify) for (const x of l) if (x.dl <= 1) { const k = 'dv_ed_' + x.sym + x.d; if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); notify(`${x.sym} 실적 ${x.dl === 0 ? '오늘' : '내일'}`, `발표일 ${x.d.slice(5)}${x.est ? '(추정)' : ''} · 변동성에 주의`); } } } catch (e) { }
+  return `<div class="card"><h2>보유 종목 실적 <span class="muted small">3주 안</span></h2>${l.map(x => `<button class="evrow" data-go="stock/${esc(x.sym)}"><span class="evd"><b>${esc(x.d.slice(5))}</b><span class="small muted">${x.est ? '추정' : ''}</span></span><span class="evt">${esc(x.sym)} 실적 발표<span class="small muted">${x.dl === 0 ? '오늘' : 'D-' + x.dl}${x.est ? ' · 날짜는 과거 간격으로 추정' : ''}</span></span>${pill(x.dl <= 3 ? '임박' : 'D-' + x.dl, x.dl <= 3 ? 'warn' : 'mut')}</button>`).join('')}</div>`;
+}
+
+// 3) 배당·분할: 종목 카드(배당락일·금액·수익률, 분할 예정) + 시장 탭 일정 카드(관심종목의 가까운 배당락·분할)
+const SPLITS = { d: null, at: 0 };
+async function loadSplits() { if (SPLITS.d || Date.now() - SPLITS.at < 6e5) return; SPLITS.at = Date.now(); try { SPLITS.d = (await jget('data/pos/splits.json?t=' + Math.floor(Date.now() / 36e5), 8000)).items || []; if (view === 'market' || view === 'stock') softRender(); } catch (e) { } }
+function divCard(sym, d) {
+  loadSplits(); const v = d && d.div, sp = (SPLITS.d || []).filter(x => x.s === sym); if (!v && !sp.length) return '';
+  const today = new Date().toISOString().slice(0, 10), up = v && v.ex >= today;
+  let h = `<div class="card"><h2>배당·분할 <span class="muted small">${v ? (up ? '다음 배당락 ' + esc(v.ex.slice(5)) : '최근 배당락 ' + esc(v.ex.slice(5))) : '분할 예정'}</span></h2>`;
+  if (v) h += `<dl class="kv"><dt>배당락일</dt><dd>${esc(v.ex)} <span class="muted small">${up ? daysLeft(v.ex) + '일 남음' : '지남'}</span></dd>${v.pay ? `<dt>지급일</dt><dd>${esc(v.pay)}</dd>` : ''}${v.amt != null ? `<dt>1회 배당</dt><dd>$${esc(v.amt)}</dd>` : ''}${v.ann != null ? `<dt>연 배당</dt><dd>$${esc(v.ann)}${v.yld != null ? ` <span class="muted small">수익률 ${esc(v.yld)}%</span>` : ''}</dd>` : ''}</dl><p class="small muted" style="margin:6px 0 0">배당락일 전날까지 보유해야 배당을 받습니다. 배당락 날에는 그만큼 주가가 내려 시작하는 것이 보통입니다.</p>`;
+  for (const x of sp) h += `<p style="margin:8px 0 0"><b>주식 분할</b> ${esc(x.ratio)} · 적용일 ${esc(x.d)} <span class="muted small">(${daysLeft(x.d)}일 남음)</span></p>`;
+  return h + '</div>';
+}
+function divRows(today) {
+  loadSplits(); const end = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), out = [], mine = new Set((S.watch || []).map(w => w.sym));
+  for (const w of S.watch || []) { if (isKR(w.sym)) continue; const f = posFile(w.sym); loadPos(f); const v = POS[f] && POS[f].div; if (v && v.ex >= today && v.ex <= end) out.push({ d: v.ex, t: '', title: w.sym + ' 배당락', sub: [v.amt != null ? '1회 $' + v.amt : '', v.pay ? '지급 ' + v.pay.slice(5) : '', v.yld != null ? '연 수익률 ' + v.yld + '%' : ''].filter(Boolean).join(' · '), tag: pill('배당', 'mut') }); }
+  for (const x of SPLITS.d || []) if (mine.has(x.s) && x.d >= today && x.d <= end) out.push({ d: x.d, t: '', title: x.s + ' 주식 분할 ' + x.ratio, sub: '적용일', tag: pill('분할', 'warn') });
+  return out;
+}
+
+// 4) 종목 비교: 관심종목 두 개(또는 지수)를 같은 시작점(100)으로 맞춰 겹쳐 본다
+const CMP = { other: null, rng: 126 };
+function compareCard(sym) {
+  const opts = [...S.watch.map(x => x.sym).filter(s => s !== sym), ...['QQQ', 'SPY'].filter(s => s !== sym && !S.watch.some(x => x.sym === s))].filter(s => PX[s] && PX[s].c.length > 60);
+  if (!opts.length) return '';
+  const other = opts.includes(CMP.other) ? CMP.other : opts[0], A = PX[sym], B = PX[other]; if (!A || A.c.length < 60) return '';
+  const k = Math.min(CMP.rng, A.c.length - 1, B.c.length - 1), da = A.d.slice(-k - 1), mapB = new Map(B.d.map((d, i) => [d, B.c[i]]));
+  const pts = da.map((d, i) => [d, A.c[A.c.length - k - 1 + i], mapB.get(d)]).filter(r => r[2] != null);
+  if (pts.length < 20) return '';
+  const a0 = pts[0][1], b0 = pts[0][2], sa = pts.map(r => r[1] / a0 * 100), sb = pts.map(r => r[2] / b0 * 100), all = sa.concat(sb), lo = Math.min(...all), hi = Math.max(...all), W = 320, H = 130;
+  const X = i => 4 + i * (W - 8) / (pts.length - 1), Y = v => H - 8 - (v - lo) / ((hi - lo) || 1) * (H - 16), line = (s, c) => `<polyline fill="none" stroke="${c}" stroke-width="2" points="${s.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"/>`;
+  const ra = sa.at(-1) - 100, rb = sb.at(-1) - 100, chip = (attr, v, on, t) => `<button class="chip" ${attr}="${esc(v)}" aria-pressed="${on}">${t}</button>`;
+  return `<div class="card"><h2>종목 비교 <span class="muted small">${esc(sym)} vs ${esc(other)}</span></h2><div class="chips" style="margin-bottom:6px">${opts.slice(0, 14).map(s => chip('data-cmp', s, s === other, esc(s))).join('')}</div><div class="chips" style="margin-bottom:6px">${[[63, '3개월'], [126, '6개월'], [252, '1년']].map(([v, n]) => chip('data-cmpr', v, CMP.rng === v, n)).join('')}</div><svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="종목 비교 차트">${line(sb, 'var(--muted)')}${line(sa, 'var(--acc)')}</svg><dl class="kv"><dt><span style="color:var(--acc)">●</span> ${esc(sym)}</dt><dd class="${cls(ra)}">${(ra >= 0 ? '+' : '') + ra.toFixed(1)}%</dd><dt><span style="color:var(--muted)">●</span> ${esc(other)}</dt><dd class="${cls(rb)}">${(rb >= 0 ? '+' : '') + rb.toFixed(1)}%</dd></dl><p class="small muted" style="margin:0">${esc(pts[0][0])} 종가를 100으로 맞춘 비교입니다. 같은 기간의 수익률 차이만 보여 줍니다.</p></div>`;
+}

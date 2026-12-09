@@ -325,7 +325,7 @@ function planFor(sym, L) {
 /* ───────── 공통 UI ───────── */
 const VIEWS = [['today', '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>', '오늘'], ['stock', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-6 4 3 7-9"/><path d="M4 21h16"/></svg>', '종목'], ['market', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>', '시장'], ['acct', '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/></svg>', '내 계좌'], ['set', '⚙', '설정']];
 function navHTML() { return VIEWS.filter(v => v[0] !== 'set').map(([k, i, t]) => `<button class="nb" data-v="${k}"${k === view ? ' aria-current="page"' : ''}><span class="ic">${i}</span><span>${t}</span></button>`).join(''); }
-function go(v, sym) { view = v; if (sym) curSym = sym; try { history.replaceState(null, '', '#' + v + (sym ? '/' + sym : '')); } catch (e) { } render(); window.scrollTo(0, 0); }
+function go(v, sym) { view = v; if (sym) curSym = sym; try { history.replaceState(null, '', '#' + v + (sym ? '/' + sym : '')); } catch (e) { } lastRendered = null; render(); window.scrollTo(0, 0); }
 let modalPushed = false, modalRet = null;   // 팝업이 열린 동안 기록 항목을 하나 쌓아, 뒤로 가기가 앱 종료 대신 팝업 닫기가 되게 한다
 function openModal(h) {
   const m = $('#modal'); if (m.hidden) modalRet = document.activeElement;
@@ -386,7 +386,7 @@ function vToday() {
     if (trims.length) h += `<h3 style="margin:10px 0 8px">과열 — 신규 매수 중단</h3>` + trims.map(card).join('');
     if (watch.length) h += `<details style="margin-top:10px"><summary class="b" style="cursor:pointer;padding:6px 0">관찰·지속 중 (${watch.length})</summary><div style="margin-top:8px">` + watch.map(card).join('') + `</div></details>`;
   }
-  h += `</div>` + fxCard();
+  h += `</div>` + earnDdayCard() + fxCard();
   const al = (S.alertLog || []).filter(a => Date.now() - a.t < 48 * 36e5).slice(0, 3); if (al.length) h += `<div class="card"><h2>가격 알림</h2>${al.map(a => `<div class="small" style="padding:3px 0">${esc(a.msg)} <span class="muted">${new Date(a.t).toLocaleString('ko-KR', { hour12: false })}</span></div>`).join('')}</div>`;
   $('#v-today').innerHTML = h;
 }
@@ -449,7 +449,7 @@ document.addEventListener('touchmove', e => { if (SORT?.on) e.preventDefault(); 
 document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-drag]')) e.preventDefault(); });
 window.addEventListener('click', e => { if (Date.now() - sortedAt < 350) { e.preventDefault(); e.stopPropagation(); } }, true);   // 끌고 놓은 직후의 클릭(종목 선택)은 무시
 // 종목 화면의 참고 카드는 접어 두고 눌러서 편다(제목 줄에 요약). 편 상태는 다시 그려도 유지
-const FOLD = ['내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '레버리지 투자자', '투자자별 순매매', '가격 알림', '내부자·기관', '주요 뉴스', '차트 분석 요약', '투자지표', 'CTA·헤지펀드', '위험 점검', '거래 내역', '내 매매 기준', '앱 · 백업'];
+const FOLD = ['종목 비교', '배당·분할', '내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '가격 알림', '내부자·기관', '주요 뉴스', '차트 분석 요약', '투자지표', 'CTA·헤지펀드', '위험 점검', '거래 내역', '내 매매 기준', '앱 · 백업'];
 const OPENED = new Set();
 const foldKey = d => view + '|' + (d.querySelector(':scope > summary') || {}).textContent?.replace(/[\d$₩.,%+-]+/g, '').slice(0, 24);
 function foldCards(el) {
@@ -486,12 +486,14 @@ function vStock() {
   const q1 = dayChg(w.sym, lv.price);
   h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
   <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div></div>
+  ${daySummary(w)}
   ${signalCard(w.sym, sm)}
   ${newsCard(w)}
   ${ddCard(w.sym)}
   ${posCard(w.sym)}
   ${chartCard(w.sym, bars, ta)}
   ${taCard(w.sym, bars, ta)}
+  ${compareCard(w.sym)}
   ${refCard(w.sym, bars, ta)}`;
   h += `
   ${valCard(w.sym)}
@@ -928,14 +930,12 @@ function mktTable() {
 function vMarket() {
   const el = $('#v-market');
   if (!PX.SPY) { el.innerHTML = '<div class="empty">시장 데이터를 불러오는 중입니다. 잠시 후 다시 확인하세요.</div>'; return; }
-  loadPos('leverage');
-  const mg = (POS.leverage && POS.leverage.margin) || [], mgRow = mg.length > 3 ? `<tr class="click" data-dt="margin"><td>신용융자</td><td class="n">$${(mg.at(-1)[1] / 1e6).toFixed(2)}T</td><td class="n muted" colspan="2">${esc(mg.at(-1)[0])} 월말</td><td class="n">${F.pct(mg.at(-1)[1] / mg.at(-4)[1] - 1)}</td></tr>` : '';
   const mn = marketNow(), cn = cnnLive(), tile = (k, n, v, sub) => `<button class="tile" data-dt="${k}"><span>${n}</span><b>${v}</b><span>${sub}</span></button>`;
   const tiles = tile('cnn', 'CNN 공포탐욕', cn ? cn.score.toFixed(1) : '–', cn ? esc(CNN_KO[cn.rating] || cn.rating) : '추이 보기') + tile('vixts', 'VIX 기간구조', mn && mn.inv ? mn.inv.toFixed(2) : '–', mn && mn.inv ? (mn.inv >= 1 ? '역전(1 이상)' : '정상(1 미만)') : '추이 보기') + tile('breadth', '섹터 약세 비율', mn ? F.p0(mn.breadth) : '–', '추이 보기');
   const mrow = ([nm, s, v]) => v ? `<tr class="click" data-dt="px:${esc(s)}"><td>${esc(nm)}</td><td class="n">${v.last >= 1000 ? v.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.last.toFixed(2)}</td>${[v.d1, v.m1, v.m3].map(x => `<td class="n ${cls(x)}">${v.y ? (x >= 0 ? '+' : '') + x.toFixed(2) + '%p' : F.pct(x)}</td>`).join('')}</tr>` : '';
   const mt = mktTable(), pick = ss => mt.filter(r => ss.includes(r[1])).map(mrow).join('');
   const panel = (title, body) => `<section class="mk3"><h3>${title}</h3><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
-  let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><p class="small muted mk3hint">좌우로 넘겨 보세요 · 주가·변동성 / 금리·채권 / 원자재·경제</p><div class="mk3s">${panel('주가·변동성', pick(['^KS11', '^KQ11', 'SPY', 'QQQ', 'IWM', '^SOX', '^VIX']))}${panel('금리·채권', pick(['^TNX', '^FVX']) + macroRows(['T2Y', 'T3M', 'DFII10', 'BAMLH0A0HYM2']))}${panel('원자재·경제', pick(['CL=F', 'GC=F', 'HG=F']) + macroRows(['NFCI', 'ICSA', 'UNRATE']) + mgRow)}</div></div>`;
+  let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><p class="small muted mk3hint">좌우로 넘겨 보세요 · 주가·변동성 / 금리·채권 / 원자재·경제</p><div class="mk3s">${panel('주가·변동성', pick(['^KS11', '^KQ11', 'SPY', 'QQQ', 'IWM', '^SOX', '^VIX']))}${panel('금리·채권', pick(['^TNX', '^FVX']) + macroRows(['T2Y', 'T3M', 'DFII10', 'BAMLH0A0HYM2']))}${panel('원자재·경제', pick(['CL=F', 'GC=F', 'HG=F']) + macroRows(['NFCI', 'ICSA', 'UNRATE']) + '')}</div></div>`;
   h += newsMarketCard() + ctaCard() + calCard();
   el.innerHTML = h; foldCards(el);
 }
@@ -994,6 +994,7 @@ const IG_WEEKEND_URL = 'https://www.ig.com/en/indices/markets-indices/weekend-us
 function calCard() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), end = new Date(Date.now() + 14 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
   const ev = (CAL && CAL.events || []).filter(e => e.d >= today && e.d <= end).map(e => ({ d: e.d, t: e.t, title: e.title, sub: e.src + ' · ' + e.et, sub2: consLine(e.title, String(e.et).slice(0, 10)), tag: pill(e.imp, e.imp === '높음' ? 'warn' : 'mut') }));
+  ev.push(...divRows(today));
   const er = earnList(30).map(x => ({ d: x.d, t: x.time === 'pre' ? '장전' : x.time === 'post' ? '장후' : '', title: x.s + ' 실적 발표', sub: '미국 날짜', tag: pill(x.src === 'calendar' ? '일정 등록' : '추정', x.src === 'calendar' ? 'good' : 'warn'), go: x.s }));
   const all = ev.concat(er).sort((a, b) => a.d.localeCompare(b.d)), wt = etNow(), weekend = wt.wd === 6 || wt.wd === 0 || (wt.wd === 5 && wt.mins >= 960);
   const past = pastRows(today), igRow = weekend ? `<a class="evrow" href="${IG_WEEKEND_URL}" target="_blank" rel="noopener noreferrer"><span class="evd"><b>주말</b><span class="small muted">${wt.wd === 6 ? '토' : wt.wd === 0 ? '일' : '금 밤'}</span></span><span class="evt">주말 나스닥 보기(IG ‘Weekend US Tech 100’)<span class="small muted">미국 정규장이 닫힌 동안의 증권사 시세 · 새 창 · 참고용 링크</span></span>${pill('링크', 'mut')}</a>` : '';
@@ -1137,7 +1138,11 @@ async function loadCheck() {
   try { STUDY = await jget('data/signal_study.json', 8000); IDB.set('study', STUDY); got = true; } catch (e) { try { STUDY = STUDY || (await IDB.get('study')) || null; } catch (x) { } }
   loadEmCheck(); if (view === 'set' && (got || CHK || STUDY)) softRender();
 }
+// 개발자 보기: 설정 맨 아래 ‘현재 버전’을 7번 연속 누르면 켜지고 같은 방식으로 꺼진다(이 기기에만 저장). 서버 검사·적중 기록·과거 정확도는 켜졌을 때만 보인다
+let verTap = 0, verAt = 0;
+const isDev = () => { try { return localStorage.getItem('dv_dev') === '1'; } catch (e) { return false; } };
 function checkCard() {
+  if (!isDev()) return `<div class="card"><h2>검증 <span class="muted small">추천 신호의 실제 결과</span></h2>${ledgerReview()}${verifyCard()}</div>`;
   loadCheck(); const p = v => v == null ? '–' : (v * 100).toFixed(0) + '%', pp = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%p';
   let h = `<div class="card"><h2>검증 <span class="muted small">매일 서버가 점검 · 과거 확인</span></h2>`;
   if (!CHK) h += '<p class="muted small" style="margin:0">아직 검증 결과가 없거나 불러오는 중입니다.</p>';
@@ -1160,13 +1165,18 @@ function vSet() {
   h += `<div class="card"><h2>내 매매 기준</h2><div class="form"><label class="f">목표 현금 비중 %<input id="cCash" inputmode="decimal" value="${st.cashTarget}"></label><label class="f">최소 유지 현금 %<input id="cRes" inputmode="decimal" value="${st.reserve}"></label><label class="f">1차 사용 %<input id="cT1" inputmode="decimal" value="${st.tranche[0]}"></label><label class="f">2차 %<input id="cT2" inputmode="decimal" value="${st.tranche[1]}"></label><label class="f">3차 %<input id="cT3" inputmode="decimal" value="${st.tranche[2]}"></label><label class="f">단일 종목 최대 %<input id="cMaxP" inputmode="decimal" value="${st.maxPos}"></label><label class="f">레버리지 합계 한도 %<input id="cMaxL" inputmode="decimal" value="${st.maxLev}"></label><label class="f">테마<select id="cTheme">${[['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(([v, t]) => `<option value="${v}" ${st.theme === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
   <label class="chk"><input type="checkbox" id="oNotify" ${st.notify ? 'checked' : ''}><span>새 매수 신호 알림 (앱을 열어 둔 동안)</span></label><div class="row"><button class="btn pri" id="cSave">저장</button><button class="btn" id="cReset">기본값</button></div></div>`;
   h += checkCard();
-  h += `<div class="card"><h2>앱 · 백업</h2><dl class="kv"><dt>현재 버전</dt><dd>${esc(APP_V || '확인 중')}</dd></dl><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnUpd">업데이트 확인</button><button class="btn sm" id="btnHard">캐시 비우고 새로고침</button><button class="btn sm" id="bkExp">백업 내보내기</button><button class="btn sm" id="bkImp">백업 불러오기</button>${window.__pwa ? '<button class="btn sm pri" id="pwaInstall">홈 화면에 설치</button>' : ''}<a class="btn sm" href="guide.html" style="text-decoration:none">사용 설명서</a></div><input type="file" id="bkFile" accept=".json" hidden><p class="small muted">보유·기록은 이 기기에만 저장됩니다(기기 안의 저장 자체는 암호화되지 않습니다). 백업 파일은 내보낼 때 암호로 잠글 수 있습니다.</p></div>`;
+  h += `<div class="card"><h2>앱 · 백업</h2><dl class="kv"><dt>현재 버전</dt><dd><span data-ver="1">${esc(APP_V || '확인 중')}</span>${isDev() ? ' <span class="muted small">개발자 보기 켜짐</span>' : ''}</dd></dl><div class="row" style="margin-top:8px"><button class="btn sm pri" id="btnUpd">업데이트 확인</button><button class="btn sm" id="btnHard">캐시 비우고 새로고침</button><button class="btn sm" id="bkExp">백업 내보내기</button><button class="btn sm" id="bkImp">백업 불러오기</button>${window.__pwa ? '<button class="btn sm pri" id="pwaInstall">홈 화면에 설치</button>' : ''}<a class="btn sm" href="guide.html" style="text-decoration:none">사용 설명서</a></div><input type="file" id="bkFile" accept=".json" hidden><p class="small muted">보유·기록은 이 기기에만 저장됩니다(기기 안의 저장 자체는 암호화되지 않습니다). 백업 파일은 내보낼 때 암호로 잠글 수 있습니다.</p></div>`;
   $('#v-set').innerHTML = h; foldCards($('#v-set'));
 }
 
 /* ───────── 렌더·이벤트 ───────── */
 function applyTheme() { const t = S.settings.theme; t === 'auto' ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', t); $$('meta[name=theme-color]').forEach(m => { const dark = t === 'auto' ? /dark/.test(m.media) : t === 'dark'; m.content = dark ? '#0a0e15' : '#eef1f5'; }); }
+// 같은 화면을 다시 그릴 때(시세·뉴스·번역이 들어올 때) 보던 위치를 지킨다 — 그리는 동안 문서가 짧아져 브라우저가 맨 위로 올려 버리는 문제 방지
+let lastRendered = null;
 function render() {
+  const keepY = lastRendered === view ? scrollY : 0; lastRendered = view; try { renderInner(); } finally { if (keepY > 0) { scrollTo(0, keepY); requestAnimationFrame(() => { if (Math.abs(scrollY - keepY) > 2) scrollTo(0, keepY); }); } }
+}
+function renderInner() {
   if (SORT?.on) return;   // 끄는 중에는 다시 그리지 않는다(놓을 때 다시 그림)
   const nav = navHTML(); $('#botNav').innerHTML = nav; $('#sideNav').innerHTML = nav; renderFresh();
   $$('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + view)); $('#pageTitle').textContent = VIEWS.find(v => v[0] === view)[2];
@@ -1203,6 +1213,8 @@ document.addEventListener('click', async e => {
   if (t.id === 'fresh' || t.id === 'btnSet') { go('set'); return; }
   if (t.dataset.delsym) return removeWatch(t.dataset.delsym);
   if (t.dataset.mv) { const [s, to] = t.dataset.mv.split('|'); return moveWatch(s, to); }
+  if (t.dataset.ver) { verTap = (Date.now() - verAt < 1500 ? verTap : 0) + 1; verAt = Date.now(); if (verTap >= 7) { verTap = 0; try { const on = !isDev(); localStorage.setItem('dv_dev', on ? '1' : '0'); setStatus(on ? '개발자 보기 켜짐' : '개발자 보기 꺼짐'); setTimeout(() => setStatus(''), 2500); } catch (e) { } render(); } return; }
+  if (t.dataset.cmp) { CMP.other = t.dataset.cmp; return render(); } if (t.dataset.cmpr) { CMP.rng = +t.dataset.cmpr; return render(); }
   if (t.dataset.pexp) { const [k, d] = t.dataset.pexp.split('|'); POS_SEL[k] = d; return render(); } if (t.dataset.ptab) { const [k, d] = t.dataset.ptab.split('|'); OPT_TAB[k] = d; return render(); } if (t.dataset.pzoom) { const [k, d] = t.dataset.pzoom.split('|'); OPT_ZOOM[k] = d; return render(); }
   if (t.dataset.tla) { const l = (S.tla ||= []), k = t.dataset.tla, i = l.indexOf(k); if (i >= 0) { l.splice(i, 1); } else { l.push(k); delete (S.tlSeen ||= {})[k]; if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } save(); checkTL(); return render(); }
   if (t.dataset.rfdel) { if (!confirm('이 기록을 삭제할까요?')) return; S.refs = (S.refs || []).filter(r => String(r.id) !== t.dataset.rfdel); save(); return render(); }
