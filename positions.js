@@ -22,7 +22,7 @@ const staleNote = t => { if (!t) return ''; const h = (Date.now() / 1000 - t) / 
 
 /* ───────── 옵션 행사가별 막대 그래프(미결제약정 · 감마 추정 · 거래량) ───────── */
 const OPT_TAB = {}, OPT_ZOOM = {};
-const OPT_TABS = [['oi', '미결제약정'], ['gex', '감마(GEX) 추정']];
+const OPT_TABS = [['oi', '미결제약정'], ['gex', '감마(GEX) 추정·참고']];
 const OPT_ZOOMS = [['n', '좁게', .1], ['m', '보통', .25], ['w', '넓게', .4]];
 const money1 = k => { const v = Math.abs(k) * 1000, s = k < 0 ? '-' : ''; return s + (v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v / 1e3) + 'K'); };   // k: 천 달러
 const nf = v => v.toLocaleString('en-US', { maximumFractionDigits: 2 });

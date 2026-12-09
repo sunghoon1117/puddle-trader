@@ -4,7 +4,7 @@
 //  2) 전망·추천·'지금 사야 할' 류 의견·홍보성 제목 제외
 //  3) 실적·등급·인수·소송·규제·계약·경영진 변동 같은 사건 낱말이 있거나, 서로 다른 매체 둘 이상이 같은 사건을 다룬 것만
 //  4) 같은 사건은 하나로 묶고 몇 개 매체가 다뤘는지 함께 보여 준다
-export const TRUST_EN = ['reuters', 'bloomberg', 'the wall street journal', 'wsj', 'cnbc', 'associated press', 'ap news', 'barron\'s', 'financial times', 'marketwatch', 'yahoo finance', 'investor\'s business daily', 'cnn', 'cnn business', 'the new york times', 'fortune', 'axios', 'the economist', 'bbc', 'npr'];
+export const TRUST_EN = ['reuters', 'bloomberg', 'the wall street journal', 'wsj', 'cnbc', 'associated press', 'ap news', 'barron\'s', 'financial times', 'marketwatch', 'yahoo finance', 'investor\'s business daily', 'cnn', 'cnn business', 'the new york times', 'fortune', 'business insider', 'forbes', 'techcrunch', 'axios', 'the economist', 'bbc', 'npr'];
 export const TRUST_KO = ['연합뉴스', '연합뉴스tv', '한국경제', '매일경제', '서울경제', '조선일보', '중앙일보', '동아일보', '한겨레', '경향신문', '머니투데이', '이데일리', '파이낸셜뉴스', '뉴시스', '헤럴드경제', '아시아경제', 'kbs 뉴스', 'kbs news', 'mbc 뉴스', 'sbs 뉴스', 'ytn', '전자신문', '뉴스1', '한국일보', '문화일보'];
 const OPINION_EN = /\b(prediction|predicts?|should you|buy now|buy this|best (stocks?|etfs?)|stocks? to (buy|watch|own)|\d+ (stocks?|reasons?|things?|etfs?)|here'?s why i|my (honest )?take|could (soar|double|triple|surge|skyrocket)|will be worth|how much .* worth|is it (too late|a buy|time)|a buy\b|hand over fist|screaming buy|millionaire|retire|sponsored|press release|forecast to grow|market forecast|global .*(report|market) )/i;
 const OPINION_KO = /(추천주|오늘의 (운세|종목)|\[포토\]|\[사진\]|\[부고\]|\[인사\]|\[게시판\]|부고|인사\]|운세|광고|협찬|칼럼|사설|오피니언|전망 리포트|종목 찾기|리딩방)/;
@@ -41,7 +41,7 @@ export function pickNews(items, opt) {
   const res = cl.map(c => {
     const srcs = [...new Set(c.m.map(x => x.src))], rep = c.m[0], hit = c.m.some(x => ev.test(x.title));
     return { title: rep.title, link: rep.link, src: rep.src, t: rep.t, n: srcs.length, ev: hit, score: srcs.length * 3 + (hit ? 2 : 0) + Math.max(0, 1 - (now - rep.t) / maxAge) };
-  }).filter(x => x.n >= 2 || x.ev).sort((a, b) => b.score - a.score).slice(0, opt.limit || 5);
+  }).filter(x => opt.loose || x.n >= 2 || x.ev).sort((a, b) => b.score - a.score).slice(0, opt.limit || 5);
   return res.map(({ title, link, src, t, n }) => ({ title, link, src, t, n }));
 }
 

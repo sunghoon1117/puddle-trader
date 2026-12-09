@@ -10,7 +10,8 @@ import csv, io, json, os, sys, time, urllib.request, datetime as dt
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "macro.json")
 UA = {"User-Agent": "DevelopApp personal-research (public macro data fetch)"}
-FRED = {"BAMLH0A0HYM2": 1, "DFII10": 1, "NFCI": 6, "WALCL": 6, "ICSA": 6, "UNRATE": 35}   # id: 발표 지연(일) — 과거 값 사용 시 미래 참조 방지용
+FRED = {"BAMLH0A0HYM2": 1, "DFII10": 1, "NFCI": 6, "WALCL": 6, "ICSA": 6, "UNRATE": 35,
+        "CPIAUCSL": 12, "WPSFD49207": 12, "PAYEMS": 12, "JTSJOL": 12, "DFEDTARU": 1}   # 뒤 5개: 지난 일정의 실제 발표값(소비자물가·생산자물가·비농업 고용·구인·정책금리 상단)   # id: 발표 지연(일) — 과거 값 사용 시 미래 참조 방지용
 
 
 def get(url, timeout):
@@ -74,6 +75,9 @@ def main():
     for sid, lag in FRED.items():
         try:
             series[sid] = fred(sid, lag)
+            if sid == "DFEDTARU":   # 하루마다 값이 같으므로 바뀐 날만 남긴다(‘그 날짜 이하의 마지막 값’으로 읽으면 같은 결과)
+                d, v = series[sid]["d"], series[sid]["v"]; k = [i for i in range(len(d)) if i == 0 or v[i] != v[i - 1]]
+                series[sid]["d"], series[sid]["v"] = [d[i] for i in k] + [d[-1]], [v[i] for i in k] + [v[-1]]
         except Exception as e:
             notes.append(f"FRED {sid} 실패: {str(e)[:40]}")
     json.dump({"updated": int(time.time()), "series": series, "notes": notes}, open(OUT, "w", encoding="utf8"), separators=(",", ":"), ensure_ascii=False)

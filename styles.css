@@ -329,3 +329,4 @@ button,summary,.chip,.act{touch-action:manipulation}
 .tiles .tile:last-child:nth-child(odd){grid-column:1/-1}@media (min-width:1080px){.tiles .tile:last-child:nth-child(odd){grid-column:auto}}
 .mk3s{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}.mk3 h3{margin:4px 0 4px;font-size:.84rem;color:var(--acc)}.mk3 .tw{overflow-x:auto}
 @media (min-width:1080px){.mk3s{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.mk3 table{font-size:.74rem}.mk3 td,.mk3 th{padding-left:3px;padding-right:3px}}
+.newsrow a.nt{color:inherit;text-decoration:none}.newsrow .ntr{color:var(--acc);line-height:1.4}.newsrow .small a{color:var(--acc)}

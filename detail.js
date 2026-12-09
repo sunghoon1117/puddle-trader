@@ -302,19 +302,35 @@ async function loadNews(key, path) {
   finally { o.busy = false; if (view === 'stock' || view === 'market') softRender(); }
 }
 const newsAgo = t => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 60 ? Math.max(1, m) + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : Math.floor(m / 1440) + '일 전'; };
-const newsRow = x => `<a class="newsrow" href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener noreferrer"><span class="nt">${esc(x.title)}</span><span class="small muted">${esc(x.src)}${x.n > 1 ? ' · ' + x.n + '개 매체 보도' : ''} · ${esc(newsAgo(x.t))}</span></a>`;
-const NEWS_NOTE = '<p class="small muted" style="margin:8px 0 0">주요 매체의 사건성·중복 보도 기사만 · 제목은 원문 그대로(눌러서 원문)</p>';
+/* 번역: 기기 안의 번역 기능(Chrome 'Translator')이 있으면 제목 아래에 한국어 번역을 덧붙인다(외부로 보내지 않음). 없으면 기사별 ‘번역해서 열기’ 링크(구글 번역 페이지, 눌렀을 때만). 원문 제목은 그대로 둔다 */
+const TRN = { on: false, map: {}, tr: null, busy: false, can: typeof self !== 'undefined' && 'Translator' in self };
+const isEn = s => !/[ㄱ-ㅎ가-힣]/.test(s);
+const newsRow = x => `<div class="newsrow"><a class="nt" href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a>${TRN.on && TRN.map[x.title] ? `<span class="small ntr">번역 · ${esc(TRN.map[x.title])}</span>` : ''}<span class="small muted">${esc(x.src)}${x.n > 1 ? ' · ' + x.n + '개 매체 보도' : ''} · ${esc(newsAgo(x.t))}${isEn(x.title) && !TRN.can ? ` · <a href="https://translate.google.com/translate?sl=en&tl=ko&u=${encodeURIComponent(x.link)}" target="_blank" rel="noopener noreferrer">번역해서 열기</a>` : ''}</span></div>`;
+const trnBtn = () => TRN.can ? `<button class="btn sm" data-trn="1" ${TRN.busy ? 'disabled' : ''} style="margin-left:6px">${TRN.busy ? '번역 중…' : TRN.on ? '원문만' : '한국어 번역'}</button>` : '';
+document.addEventListener('click', async e => {
+  const b = e.target.closest && e.target.closest('[data-trn]'); if (!b || TRN.busy) return;
+  if (TRN.on) { TRN.on = false; return softRender(); }
+  TRN.busy = true; softRender();
+  try {
+    TRN.tr = TRN.tr || await self.Translator.create({ sourceLanguage: 'en', targetLanguage: 'ko' });
+    const titles = [...new Set(Object.values(NEWS).flatMap(o => o.d ? [].concat(...Object.values(o.d)).filter(Boolean) : []).map(x => x.title))].filter(s => isEn(s) && !TRN.map[s]);
+    for (const s of titles) { try { TRN.map[s] = await TRN.tr.translate(s); } catch (x) { /* 그 제목만 건너뜀 */ } }
+    TRN.on = true;
+  } catch (x) { alert('이 브라우저에서는 번역 기능을 쓸 수 없습니다. 기사별 ‘번역해서 열기’ 링크를 이용하세요.'); TRN.can = false; }
+  TRN.busy = false; softRender();
+});
+const NEWS_NOTE = '<p class="small muted" style="margin:8px 0 0">주요 매체의 믿을 만한 매체의 기사만 · 제목은 원문 그대로(눌러서 원문)</p>';
 function newsState(o, shown) { return shown ? '' : o.busy || !o.d && !o.failAt ? '<p class="small muted" style="margin:0">불러오는 중…</p>' : !o.d ? '<p class="small muted" style="margin:0">뉴스를 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.</p>' : ''; }
 function newsCard(w) {
   const kr = isKR(w.sym), key = w.sym, path = `/api/news?s=${encodeURIComponent(w.sym)}${kr && w.name ? '&n=' + encodeURIComponent(w.name) : ''}${w.type === 'etf' ? '&t=etf' : ''}`;
   loadNews(key, path); const o = NEWS[key] || {}, it = o.d && o.d.items;
-  const sum = it ? (it.length ? it.length + '건 · 최신 ' + esc(it[0].src) + ' ' + esc(newsAgo(Math.max(...it.map(x => x.t)))) : '최근 3일 주요 기사 없음') : '';
-  return `<div class="card"><h2>주요 뉴스 <span class="muted small">${sum}</span></h2>${it && it.length ? it.map(newsRow).join('') : it ? '<p class="small muted" style="margin:0">최근 3일 안에 믿을 만한 매체의 중요한 기사가 없습니다.</p>' : newsState(o, false)}${NEWS_NOTE}</div>`;
+  const sum = it ? (it.length ? it.length + '건 · 최신 ' + esc(it[0].src) + ' ' + esc(newsAgo(Math.max(...it.map(x => x.t)))) : '최근 4일 기사 없음') : '';
+  return `<div class="card"><h2>주요 뉴스 <span class="muted small">${sum}</span></h2>${it && it.length ? `<p style="margin:0 0 4px">${trnBtn()}</p>` : ''}${it && it.length ? it.map(newsRow).join('') : it ? '<p class="small muted" style="margin:0">최근 4일 안에 믿을 만한 매체의 기사가 없습니다.</p>' : newsState(o, false)}${NEWS_NOTE}</div>`;
 }
 function newsMarketCard() {
   loadNews('m', '/api/news?m=1'); const o = NEWS.m || {}, d = o.d, sec = (nm, a) => a == null ? `<h3 class="newsh">${nm}</h3><p class="small muted" style="margin:0">불러오지 못했습니다.</p>` : a.length ? `<h3 class="newsh">${nm}</h3>${a.map(newsRow).join('')}` : '';
   const body = d ? (sec('연준 공식 발표(최근 7일)', d.fed) + sec('미국 시장', d.us) + sec('한국 시장', d.kr)) || '<p class="small muted" style="margin:0">최근 하루 안에 중요한 기사가 없습니다.</p>' : newsState(o, false);
-  return `<div class="card full"><h2>시장 주요 뉴스 <span class="muted small">${d ? '최근 하루' : ''}</span></h2>${body}${NEWS_NOTE}</div>`;
+  return `<div class="card full"><h2>시장 주요 뉴스 <span class="muted small">${d ? '최근 하루' : ''}</span></h2>${d ? `<p style="margin:0 0 4px">${trnBtn()}</p>` : ''}${body}${NEWS_NOTE}</div>`;
 }
 
 /* ───────── 추천·내 매매의 실제 결과(이 기기에 쌓인 기록) ─────────

@@ -954,15 +954,32 @@ function macroRows(ids) {
   return out;
 }
 async function loadCal(force) { if (!force && CAL && Date.now() - calAt < 6 * 36e5) return; try { CAL = await jget('data/calendar.json?t=' + Math.floor(Date.now() / 6e5), 8000, { cache: 'no-store' }); calAt = Date.now(); IDB.set('cal', CAL); if (view === 'market' || view === 'stock') softRender(); } catch (e) { } }
-// 지난 일정의 결과: 경제 발표일의 시장 반응(가격 자료로 계산), 관심종목 실적의 예상 대비·주가 반응(수집된 과거 발표)
+// 지난 일정의 결과: 경제 발표의 실제값(연준 FRED·재무부 공식 자료)과 이전 값·발표일 시장 반응, 관심종목 실적의 예상 대비 결과·이전 실적
+// (시장 예상치(컨센서스)는 무료 공식 자료가 없어 넣지 않는다)
 const dayMove = (sym, date) => { const a = PX[sym], i = a ? a.d.indexOf(date) : -1; return i < 1 ? null : sym === '^TNX' ? a.c[i] - a.c[i - 1] : a.c[i] / a.c[i - 1] - 1; };
+const ECO_SPEC = [   // [제목 일부, 시리즈, 참조월 지연(개월), 표시 방식]
+  ['소비자물가', 'CPIAUCSL', 1, 'yoy'], ['생산자물가', 'WPSFD49207', 1, 'yoy'], ['고용보고서', 'PAYEMS', 1, 'jobs'], ['구인', 'JTSJOL', 2, 'lvl'], ['FOMC', 'DFEDTARU', 0, 'rate']];
+function ecoResult(title, date) {
+  const sp = ECO_SPEC.find(x => title.includes(x[0])), S0 = sp && MAC && MAC.series && MAC.series[sp[1]]; if (!S0) return null;
+  const cut = new Date(Date.parse(date)); cut.setUTCMonth(cut.getUTCMonth() - sp[2]); const c = cut.toISOString().slice(0, 10);
+  let i = S0.d.length - 1; while (i >= 0 && S0.d[i] > c) i--; if (i < 1) return null;
+  const v = S0.v, mo = k => +S0.d[k].slice(5, 7), yoy = k => k >= 12 ? (v[k] / v[k - 12] - 1) * 100 : null, p = x => x == null ? '–' : x.toFixed(1) + '%';
+  if (sp[3] === 'yoy') return `${mo(i)}월분 전년 대비 ${p(yoy(i))} (전월 ${p(yoy(i - 1))}) · 전월 대비 ${((v[i] / v[i - 1] - 1) * 100).toFixed(1)}%`;
+  if (sp[3] === 'jobs') { const u = MAC.series.UNRATE; let k = u ? u.d.length - 1 : -1; while (k >= 0 && u.d[k] > c) k--; return `${mo(i)}월분 비농업 고용 ${(v[i] - v[i - 1] >= 0 ? '+' : '') + Math.round(v[i] - v[i - 1])}천명 (전월 ${i >= 2 ? (v[i - 1] - v[i - 2] >= 0 ? '+' : '') + Math.round(v[i - 1] - v[i - 2]) + '천명' : '–'})${k >= 1 ? ` · 실업률 ${u.v[k].toFixed(1)}% (전월 ${u.v[k - 1].toFixed(1)}%)` : ''}`; }
+  if (sp[3] === 'lvl') return `${mo(i)}월분 구인 ${(v[i] / 1000).toFixed(2)}백만 건 (전월 ${(v[i - 1] / 1000).toFixed(2)})`;
+  const before = (() => { let k = i; while (k >= 0 && S0.d[k] > new Date(Date.parse(date) - 30 * 864e5).toISOString().slice(0, 10)) k--; return k >= 0 ? v[k] : null; })();
+  return `정책금리 상단 ${v[i].toFixed(2)}%` + (before == null ? '' : v[i] === before ? ' (변동 없음)' : ` (직전 ${before.toFixed(2)}% → ${v[i] > before ? '인상' : '인하'})`);
+}
 function pastRows(today) {
-  const from = new Date(Date.now() - 21 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+  const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }), from = day(21), fromE = day(60);
   const eco = (CAL && CAL.events || []).filter(e => e.d < today && e.d >= from && e.et).map(e => {
-    const day = String(e.et).slice(0, 10), mv = [['SPY', 'S&P500'], ['QQQ', '나스닥'], ['^TNX', '10년물']].map(([s, n]) => { const v = dayMove(s, day); return v == null ? '' : `${n} ${s === '^TNX' ? (v >= 0 ? '+' : '') + v.toFixed(2) + '%p' : F.pct(v)}`; }).filter(Boolean);
-    return { d: e.d, t: e.t, title: e.title, sub: mv.length ? '발표일 ' + mv.join(' · ') : '시장 반응 자료 없음', tag: '' };
+    const dd = String(e.et).slice(0, 10), mv = [['SPY', 'S&P500'], ['QQQ', '나스닥'], ['^TNX', '10년물']].map(([s, n]) => { const v = dayMove(s, dd); return v == null ? '' : `${n} ${s === '^TNX' ? (v >= 0 ? '+' : '') + v.toFixed(2) + '%p' : F.pct(v)}`; }).filter(Boolean);
+    const res = ecoResult(e.title, dd);
+    return { d: e.d, t: e.t, title: e.title, sub: res || '실제 발표값을 아직 받지 못했습니다(공식 자료 갱신 대기)', sub2: mv.length ? '발표일 시장 ' + mv.join(' · ') : '', tag: '' };
   });
-  const er = []; for (const w of S.watch) { if (w.sym.includes('.')) continue; const n = posFile(w.sym); loadPos(n); const p = POS[n] && POS[n].earn && POS[n].earn.past; for (const x of p || []) if (x.d < today && x.d >= from) er.push({ d: x.d, t: '', title: w.sym + ' 실적 발표', sub: `EPS ${x.eps} (예상 ${x.est}, ${x.surprise >= 0 ? '+' : ''}${x.surprise}%)${x.move != null ? ' · 발표 뒤 주가 ' + F.pct(x.move) : ''}`, tag: pill(x.surprise >= 0 ? '예상 상회' : '예상 하회', x.surprise >= 0 ? 'good' : 'bad') }); }
+  const er = [], ln = x => `${x.d.slice(5)} EPS ${x.eps}(예상 ${x.est}, ${x.surprise >= 0 ? '+' : ''}${x.surprise}%)${x.move != null ? ' 주가 ' + F.pct(x.move) : ''}`;
+  for (const w of S.watch) { if (w.sym.includes('.')) continue; const n = posFile(w.sym); loadPos(n); const p = POS[n] && POS[n].earn && POS[n].earn.past; if (!p) continue; const k = p.findIndex(x => x.d < today && x.d >= fromE); if (k < 0) continue; const x = p[k];
+    er.push({ d: x.d, t: '', title: w.sym + ' 실적 발표', sub: `EPS ${x.eps} · 예상 ${x.est} · ${x.surprise >= 0 ? '+' : ''}${x.surprise}%${x.move != null ? ' · 발표 뒤 주가 ' + F.pct(x.move) : ''}`, sub2: p.slice(k + 1, k + 4).length ? '이전: ' + p.slice(k + 1, k + 4).map(ln).join(' / ') : '', tag: pill(x.surprise >= 0 ? '예상 상회' : '예상 하회', x.surprise >= 0 ? 'good' : 'bad') }); }
   return eco.concat(er).sort((a, b) => b.d.localeCompare(a.d));
 }
 const IG_WEEKEND_URL = 'https://www.ig.com/en/indices/markets-indices/weekend-us-tech-100-e1';   // 증권사 CFD 상품 페이지(무료 공식 시세가 없어 링크로만 연결)
@@ -972,8 +989,8 @@ function calCard() {
   const er = earnList(30).map(x => ({ d: x.d, t: x.time === 'pre' ? '장전' : x.time === 'post' ? '장후' : '', title: x.s + ' 실적 발표', sub: '미국 날짜', tag: pill(x.src === 'calendar' ? '일정 등록' : '추정', x.src === 'calendar' ? 'good' : 'warn'), go: x.s }));
   const all = ev.concat(er).sort((a, b) => a.d.localeCompare(b.d)), wt = etNow(), weekend = wt.wd === 6 || wt.wd === 0 || (wt.wd === 5 && wt.mins >= 960);
   const past = pastRows(today), igRow = weekend ? `<a class="evrow" href="${IG_WEEKEND_URL}" target="_blank" rel="noopener noreferrer"><span class="evd"><b>주말</b><span class="small muted">${wt.wd === 6 ? '토' : wt.wd === 0 ? '일' : '금 밤'}</span></span><span class="evt">주말 나스닥 보기(IG ‘Weekend US Tech 100’)<span class="small muted">미국 정규장이 닫힌 동안의 증권사 시세 · 새 창 · 참고용 링크</span></span>${pill('링크', 'mut')}</a>` : '';
-  const row = e => `<${e.go ? `button data-go="${esc(e.go)}"` : 'div'} class="evrow"><span class="evd"><b>${esc(e.d.slice(5))}</b><span class="small muted">${esc(e.t || '')}</span></span><span class="evt">${esc(e.title)}<span class="small muted">${esc(e.sub)}</span></span>${e.tag}</${e.go ? 'button' : 'div'}>`;
-  return `<div class="card"><h2>일정 <span class="muted small">경제 2주(한국시간) · 관심종목 실적 30일</span></h2>${igRow}${all.slice(0, 6).map(row).join('') || '<p class="muted small" style="margin:0">예정된 일정이 없거나 불러오지 못했습니다.</p>'}${all.length > 6 ? `<details><summary class="small b" style="cursor:pointer">일정 ${all.length - 6}개 더 보기</summary>${all.slice(6).map(row).join('')}</details>` : ''}${past.length ? `<details><summary class="small b" style="cursor:pointer">지난 일정 결과 ${past.length}건 <span class="muted">최근 3주</span></summary>${past.map(row).join('')}</details>` : ''}</div>`;
+  const row = e => `<${e.go ? `button data-go="${esc(e.go)}"` : 'div'} class="evrow"><span class="evd"><b>${esc(e.d.slice(5))}</b><span class="small muted">${esc(e.t || '')}</span></span><span class="evt">${esc(e.title)}<span class="small muted">${esc(e.sub)}</span>${e.sub2 ? `<span class="small muted">${esc(e.sub2)}</span>` : ''}</span>${e.tag}</${e.go ? 'button' : 'div'}>`;
+  return `<div class="card"><h2>일정 <span class="muted small">경제 2주(한국시간) · 관심종목 실적 30일</span></h2>${igRow}${all.slice(0, 6).map(row).join('') || '<p class="muted small" style="margin:0">예정된 일정이 없거나 불러오지 못했습니다.</p>'}${all.length > 6 ? `<details><summary class="small b" style="cursor:pointer">일정 ${all.length - 6}개 더 보기</summary>${all.slice(6).map(row).join('')}</details>` : ''}${past.length ? `<details><summary class="small b" style="cursor:pointer">지난 일정 결과 ${past.length}건 <span class="muted">경제 3주 · 실적 2개월</span></summary>${past.map(row).join('')}</details>` : ''}</div>`;
 }
 
 /* ───────── 가격 알림 (앱이 열려 있거나 백그라운드일 때 확인 — 브라우저 정책상 완전히 종료되면 불가) ───────── */

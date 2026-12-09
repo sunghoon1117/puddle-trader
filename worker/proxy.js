@@ -125,7 +125,9 @@ async function handle(req, env) {
       if (!items && ko) { items = await krFeeds(); via = 'k'; }
       if (!items && !ko) { try { items = withDomainSource(await rss(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(sym)}&region=US&lang=en-US`, 600)); via = 'y'; } catch (e) { items = null; } }   // 구글 뉴스가 막히면 야후 종목 헤드라인(매체 주소 목록 안의 것만)
       if (!items) return reply({ error: 'upstream' }, 502);
-      return reply({ items: pickNews(items, { ko, now, maxAgeH: 72, limit: 5, rel }), at: now, via }, 200, 300);
+      let got = pickNews(items, { ko, now, maxAgeH: 96, limit: 5, rel, loose: true });
+      if (got.length < 3 && !ko && via === 'g') { try { const y = withDomainSource(await rss(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(sym)}&region=US&lang=en-US`, 600)); got = pickNews(items.concat(y), { ko, now, maxAgeH: 96, limit: 5, rel, loose: true }); } catch (e) { /* 구글 결과만 */ } }   // 기사가 적으면 야후 종목 헤드라인을 보탠다
+      return reply({ items: got, at: now, via }, 200, 300);
     }
     if (u.pathname === '/api/search') {   // 종목 검색(이름·티커) — 야후 검색 결과에서 주식·ETF만
       const q = (u.searchParams.get('q') || '').trim().slice(0, 40);
