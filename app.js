@@ -215,18 +215,20 @@ function futLine() {
   return `<div class="card futline"><div class="small muted">야간·장외 분위기(지수 선물${hm ? ' · ' + hm + ' 기준' : ''})</div><div class="row small" style="gap:14px">${rows.join('')}</div></div>`;
 }
 const extHours = () => { const t = etNow(); return t.wd >= 1 && t.wd <= 5 && !US_HOL.has(t.date) && t.mins >= 240 && t.mins < 1200 && !marketOpen(); };
-const extName = x => x.kr ? (x.s === 'pre' ? '프리마켓(NXT)' : krExtHours() ? '애프터마켓(NXT)' : '애프터 마감(NXT)') : x.s === 'pre' ? '프리장' : extHours() && etDay(x.t) === etNow().date ? '애프터장' : '애프터장 마감';
+// 미국 야간거래 시간(미 동부 20:00~04:00, 일요일 밤~금요일 새벽)
+const usNight = () => { const t = etNow(); return (t.mins >= 1200 && t.wd !== 5 && t.wd !== 6) || (t.mins < 240 && t.wd !== 0 && t.wd !== 6); };
+const extName = x => x.s === 'night' ? (usNight() ? '야간거래' : '야간 마감') : x.kr ? (x.s === 'pre' ? '프리마켓(NXT)' : krExtHours() ? '애프터마켓(NXT)' : '애프터 마감(NXT)') : x.s === 'pre' ? '프리장' : extHours() && etDay(x.t) === etNow().date ? '애프터장' : '애프터장 마감';
 async function extTick(force) {
   futTick(); if (document.hidden || !S.settings.auto || extBusy) return;
-  if (!force && Date.now() - extAt < (extHours() || krExtHours() ? 25e3 : 15 * 6e4)) return;   // 장외 시간에는 약 30초, 그 밖(밤·주말)은 15분마다
-  const syms = [...new Set(watchSyms().length ? [...S.holdings.map(h => h.sym), ...S.watch.map(w => w.sym)] : [])].filter(s => isKR(s) ? !krOpen() : isUS(s) && !marketOpen()).slice(0, 30);
+  if (!force && Date.now() - extAt < (extHours() || krExtHours() || usNight() ? 25e3 : 15 * 6e4)) return;   // 장외 시간에는 약 30초, 그 밖(밤·주말)은 15분마다
+  const syms = [...new Set([...(view === 'stock' && curSym ? [curSym] : []), ...S.holdings.map(h => h.sym), ...S.watch.map(w => w.sym)])].filter(s => isKR(s) ? !krOpen() : isUS(s) && !marketOpen()).slice(0, 30);
   const bases = []; if (proxyBase()) bases.push(proxyBase()); if (localApi()) bases.push('');
   if (!syms.length || !bases.length) return; extBusy = true; extAt = Date.now();
   try {
     for (const b of bases) {
       try {
         const j = await jget(`${b}/api/ext?s=${encodeURIComponent(syms.join(','))}`, 8000, { cache: 'no-store' }); let chg = 0;
-        for (const s of syms) { const o = j[s]; if (o && o.p > 0 && o.reg > 0 && o.t > 0 && (o.s === 'pre' || o.s === 'post')) { if (!EXT[s] || EXT[s].p !== o.p || EXT[s].s !== o.s) chg++; EXT[s] = { p: +o.p, reg: +o.reg, t: +o.t, s: o.s }; } else if (s in j && EXT[s]) { delete EXT[s]; chg++; } }
+        for (const s of syms) { const o = j[s]; if (o && o.p > 0 && o.reg > 0 && o.t > 0 && (o.s === 'pre' || o.s === 'post' || o.s === 'night')) { if (!EXT[s] || EXT[s].p !== o.p || EXT[s].s !== o.s) chg++; EXT[s] = { p: +o.p, reg: +o.reg, t: +o.t, s: o.s }; } else if (s in j && EXT[s]) { delete EXT[s]; chg++; } }
         if (chg) { IDB.set('ext', EXT); if (view === 'acct' || view === 'stock' || view === 'today') softRender(); }
         break;
       } catch (e) { /* 다음 경로 */ }
@@ -662,6 +664,12 @@ function chartButton(kind, v) {
   else { DRAW = DRAW === v ? null : v; PEND = null; }
   render();
 }
+// 누른 날의 켜져 있는 겹침선 값(이동평균·볼린저)
+function overlayText(sym, I, i) {
+  const out = TA.MAS.filter(p => LAY['ma' + p] && I.ma[p][i] != null).map(p => `${p}일선 ${fmtPx(sym, I.ma[p][i])}`);
+  if (LAY.bb && I.bb.up[i] != null) out.push(`볼린저 ${fmtPx(sym, I.bb.dn[i])}~${fmtPx(sym, I.bb.up[i])}`);
+  return out.length ? ' · ' + out.join(' · ') : '';
+}
 let CROSS = null;   // 차트를 길게 누른(마우스는 올린) 위치 — 그 지점의 가격과 날짜를 표시
 function paintCross(g, { sym, b, col, W, H, pl, pr, pt, ph, X, inv, idx }) {
   if (!CROSS || CROSS.sym !== sym) return;
@@ -682,10 +690,10 @@ function drawChart(sym, b, A, ev) {
   const showBar = i => {
     hover = i; if (i == null) return; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i), I = indicators(b), n1 = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
     const sub = SUB === 'rs' ? (() => { const q = rsLine(sym, b, g().s0, g().end); return q && q.v[i] != null ? ' · ' + q.n + ' ' + q.v[i].toFixed(1) : ''; })() : SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'cci' ? ' · CCI ' + n1(I.cci[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : '';
-    $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + sub + (k ? ` · ${k}차 신호일` : ''); paintChart();
+    $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + sub + overlayText(sym, I, i) + (k ? ` · ${k}차 신호일` : ''); paintChart();
   };
   const tap = p => {
-    const G = g(), i = G.idx(p.x); if (!DRAW) return showBar(i);
+    const G = g(), i = G.idx(p.x); if (!DRAW) return cross(p);
     if (p.y > G.pt + G.ph) return;
     let price = G.inv(p.y); for (const v of [b.h[i], b.l[i]]) if (Math.abs(G.Y(v) - p.y) <= 14) price = v;
     price = +price.toFixed(4); const list = ((S.draws ||= {})[sym] ||= []);
@@ -783,7 +791,7 @@ function paintChart() {
   if (PEND) { const i = idxOf(PEND.d); if (i != null) { g.strokeStyle = ink; g.lineWidth = 2; dot(X(i), Y(PEND.p), 6); g.stroke(); } }
   if (LAY.sig && !far) { const colk = { 1: '#60a5fa', 2: '#34d399', 3: '#f59e0b' }; for (const [i, k] of sig) { const x = X(i), y = Math.min(pt + ph - 9, Y(b.l[i]) + 5); g.fillStyle = colk[k]; g.strokeStyle = ink; g.lineWidth = .6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y + 8); g.lineTo(x + 5, y + 8); g.closePath(); g.fill(); g.stroke(); } }
   g.restore();
-  if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; g.fillStyle = mut; g.fillText('거래량', pl + 2, pt + ph + 12); }
+  if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; const at = CROSS && CROSS.sym === sym ? cv._geo.idx(CROSS.x) : end; words('거래량 ' + qty(b.v[at]), pl + 2, pt + ph + 12, at === end ? mut : ink, 'left'); }
   else if (sub) {   // 보조지표 칸: 선 1~2개, 기준선, 막대(MACD)
     const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(20)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, rs: (q => ({ a: [q ? q.v : []], lv: [100], n: q ? q.n : '상대강도(기준 지수 자료 없음)' }))(sub === 'rs' ? rsLine(sym, b, s0, end) : null) }[sub];
     let mn = spec.lo, mx = spec.hi; if (mn == null) { mn = Math.min(...spec.lv); mx = Math.max(...spec.lv); for (let i = s0; i <= end; i++) for (const a of spec.a.concat(spec.bar ? [spec.bar] : [])) if (a[i] != null) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); } if (mn === mx) mx = mn + 1; }
@@ -791,7 +799,9 @@ function paintChart() {
     for (const v of spec.lv) { g.strokeStyle = mut; g.globalAlpha = .6; seg(pl, Z(v), W - pr, Z(v), [3, 3]); g.globalAlpha = 1; g.fillStyle = mut; g.fillText(String(v), W - pr + 4, Z(v) + 4); }
     if (spec.bar) { const bw = Math.max(1, Math.min(14, slot * .6)); g.globalAlpha = .45; for (let i = s0; i <= end; i++) { const v = spec.bar[i]; if (v == null) continue; g.fillStyle = v >= 0 ? good : bad; g.fillRect(X(i) - bw / 2, Math.min(Z(v), Z(0)), bw, Math.max(1, Math.abs(Z(v) - Z(0)))); } g.globalAlpha = 1; }
     spec.a.forEach((a, k) => { g.strokeStyle = k ? '#d97706' : col('--info'); g.lineWidth = 1.4; g.beginPath(); let on = false; for (let i = s0; i <= end; i++) { if (a[i] == null) { on = false; continue; } on ? g.lineTo(X(i), Z(a[i])) : (g.moveTo(X(i), Z(a[i])), on = true); } g.stroke(); });
-    const last = spec.a[0][end]; words(spec.n + (last == null ? '' : ' ' + (Math.abs(last) >= 100 ? last.toFixed(0) : last.toFixed(1))), pl + 2, top + 9, mut, 'left');
+    const at = CROSS && CROSS.sym === sym ? cv._geo.idx(CROSS.x) : end, fmt = v => v == null || !isFinite(v) ? '–' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(sub === 'macd' ? 2 : 1);
+    words(spec.n + ' ' + spec.a.map(a => fmt(a[at])).join(' / '), pl + 2, top + 9, at === end ? mut : ink, 'left');
+    if (at !== end) spec.a.forEach((a, k) => { if (a[at] != null) { g.fillStyle = k ? '#d97706' : col('--info'); dot(X(at), Z(a[at]), 3.5); g.fill(); } });
   }
   // 현재가: 화면을 가로지르는 점선 + 오른쪽의 큰 가격표. 지난 구간을 보고 있어도 표시한다(범위 밖이면 위·아래 끝에 ▲▼)
   const curCol = cur >= (q.prev ?? cur) ? good : bad, exact = v => isKR(sym) ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US', { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 });

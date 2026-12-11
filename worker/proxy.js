@@ -25,6 +25,28 @@ function krExtQuote(x) {
   const p = +String(o.overPrice || '').replace(/,/g, ''), t = Math.floor(Date.parse(o.localTradedAt) / 1000), s = o.tradingSessionType === 'PRE_MARKET' ? 'pre' : o.tradingSessionType === 'AFTER_MARKET' ? 'post' : null;
   return p > 0 && t > 0 && s ? { p, t, s, reg: p } : null;
 }
+// 미국 야간거래(데이마켓, 미 동부 20:00~04:00 일~금 새벽) — 네이버 공개 시세의 OVERNIGHT 값
+function usNight(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hour12: false }).formatToParts(new Date(ms)).map(x => [x.type, x.value])), h = +p.hour % 24;
+  return (h >= 20 && !['Fri', 'Sat'].includes(p.weekday)) || (h < 4 && !['Sat', 'Sun'].includes(p.weekday));
+}
+// 네이버 코드는 거래소에 따라 접미사가 다르다(.O 나스닥, .K 아멕스·아카, 없음 뉴욕) → 후보를 한 번에 묻고 있는 것만 받는다
+async function nightQuotes(syms) {
+  const out = {};
+  for (let i = 0; i < syms.length; i += 10) {
+    const part = syms.slice(i, i + 10), codes = part.flatMap(s => [s, s + '.O', s + '.K']);
+    try {
+      const r = await fetch(`https://polling.finance.naver.com/api/realtime/worldstock/stock/${codes.map(encodeURIComponent).join(',')}`, { headers: UA, cf: { cacheTtl: 20, cacheEverything: true } });
+      if (!r.ok) break;
+      for (const x of (await r.json()).datas || []) {
+        const o = x.overMarketPriceInfo; if (!o || o.tradingSessionType !== 'OVERNIGHT' || !part.includes(x.symbolCode)) continue;
+        const num = v => +String(v || '').replace(/,/g, ''), p = num(o.overPrice), reg = num(x.closePrice), t = Math.floor(Date.parse(o.localTradedAt) / 1000);
+        if (p > 0 && reg > 0 && t > 0) out[x.symbolCode] = { p, t, s: 'night', reg };
+      }
+    } catch (e) { break; }
+  }
+  return out;
+}
 // 5분봉에서 마지막 체결 → 정규장 밖(미 동부 09:30 전·16:00 후)이고 정규장 마지막 값보다 새로우면 장외 가격
 const ET = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
 function extQuote(res) {
@@ -122,7 +144,9 @@ async function handle(req, env) {
         }
         return null;
       };
-      return reply(Object.fromEntries((await Promise.all(syms.map(one))).filter(Boolean)), 200, 20);
+      const out = Object.fromEntries((await Promise.all(syms.map(one))).filter(Boolean));
+      if (usNight(Date.now())) Object.assign(out, await nightQuotes(syms.filter(s => !/\.K[SQ]$/.test(s))));
+      return reply(out, 200, 20);
     }
     if (u.pathname === '/api/news') {   // 주요 뉴스: 믿을 만한 매체의 중요한 기사만(선별 규칙은 news.js). 제목·출처·링크는 원문 그대로
       const now = Math.floor(Date.now() / 1000), rss = async (url, ttl) => { for (let i = 0; ; i++) { const r = await fetch(url, { headers: UA, cf: { cacheTtl: ttl, cacheEverything: true } }); if (r.ok) return parseRss(await r.text()); if (i || ![429, 500, 502, 503].includes(r.status)) throw new Error(r.status); await new Promise(f => setTimeout(f, 700)); } };   // 일시 오류(제한·과부하)는 한 번만 다시 시도하고, 그래도 안 되면 포기(접근 제한을 우회하지 않는다)

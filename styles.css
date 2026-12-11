@@ -127,7 +127,7 @@ label.f{display:grid;gap:5px;font-size:.8rem;font-weight:600;color:var(--mut)}
 .act .t{font-weight:800;font-size:1.03rem;overflow-wrap:anywhere}
 .act-h .t{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .act-p{flex:none;text-align:right;font-weight:750;white-space:nowrap;line-height:1.35}.act-p .chg{display:block;font-size:.8rem;font-weight:700}
-.act-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:-10px 0 3px;padding-right:50px}.act-tags .pill.mut{background:var(--card)}
+.act-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:2px 0 3px}.act-tags .pill.mut{background:var(--card)}
 .act .s{display:block;font-size:.84rem;line-height:1.45;color:var(--mut)}
 .ring{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:1.04rem;background:conic-gradient(var(--rc,var(--acc)) calc(var(--p)*1%),color-mix(in srgb,var(--mut) 20%,transparent) 0);position:relative}
 .ring::after{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--card)}.ring b{position:relative;z-index:1}
@@ -333,4 +333,4 @@ button,summary,.chip,.act{touch-action:manipulation}
 #v-market .tiles .tile{padding:9px 8px}#v-market .tiles .tile b{font-size:1.15rem}#v-market .tiles .tile span{font-size:.72rem}
 .mk3s{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin:0 -4px;padding:0 4px 6px;scrollbar-width:none}.mk3s::-webkit-scrollbar{display:none}.mk3{flex:0 0 94%;scroll-snap-align:start;min-width:0}.mk3hint{margin:0 0 4px}
 @media (min-width:1080px){.mk3s{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;overflow:visible;margin:0;padding:0}.mk3{flex:none}.mk3hint{display:none}}
-.act-b>.q-ext{display:block;margin:2px 0}.futline .row{flex-wrap:wrap;margin-top:4px}
+.act-b>.q-ext{display:block;margin:2px 0;white-space:normal}.futline .row{flex-wrap:wrap;margin-top:4px}
