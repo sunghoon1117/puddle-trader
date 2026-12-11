@@ -185,16 +185,41 @@ const isUS = s => /^[A-Z][A-Z0-9-]{0,9}$/.test(s || '');
 const etDay = t => new Date(t * 1000).toLocaleDateString('sv-SE', { timeZone: 'America/New_York' });
 // 지금 쓸 수 있는 장외 가격: 정규장 중이 아니고, 마지막 정규장 값보다 새로울 때만
 function extNow(sym) {
-  const x = EXT[sym], p = PX[sym]; if (!x || !p || !p.c.length || marketOpen()) return null;
-  if (!(x.p > 0 && x.reg > 0) || Date.now() / 1000 - x.t > 4.5 * 86400 || x.t < (p.mt || 0) - 60 || p.d.at(-1) > etDay(x.t)) return null;
-  return { p: x.p, t: x.t, s: x.s, reg: x.reg, chg: x.p / x.reg - 1 };
+  const x = EXT[sym], p = PX[sym], kr = isKR(sym); if (!x || !p || !p.c.length || (kr ? krOpen() : marketOpen())) return null;
+  if (kr && x.s === 'post' && p.d.at(-1) !== kstDay(x.t)) return null;   // 그날 KRX 종가를 아직 못 받았으면 비교하지 않는다
+  const reg = kr ? p.c.at(-1) : x.reg;   // 한국 종목의 ‘정규장 값’은 앱의 KRX 종가
+  if (!(x.p > 0 && reg > 0) || Date.now() / 1000 - x.t > 4.5 * 86400 || x.t < (p.mt || 0) - 60 || p.d.at(-1) > (kr ? kstDay(x.t) : etDay(x.t))) return null;
+  return { p: x.p, t: x.t, s: x.s, reg, kr, chg: x.p / reg - 1 };
+}
+// 한국 시간 기준 정규장(KRX 09:00~15:30)과 대체거래소(NXT) 장외 시간(08:00~09:00, 15:30~20:00)
+const kstNow = () => { const d = new Date(Date.now() + 9 * 36e5); return { wd: d.getUTCDay(), mins: d.getUTCHours() * 60 + d.getUTCMinutes() }; };
+const kstDay = t => new Date((t + 9 * 3600) * 1000).toISOString().slice(0, 10);
+const krExtHours = () => { const t = kstNow(); return t.wd >= 1 && t.wd <= 5 && ((t.mins >= 480 && t.mins < 540) || (t.mins >= 930 && t.mins < 1200)); };
+// 미국 지수 선물(야간에도 거래) — 미국 개별 종목의 야간 거래 가격은 무료 자료가 없어 선물로 분위기를 본다
+const FUT = { d: null, at: 0, busy: false };
+const FUT_ROWS = [['NQ=F', '나스닥100 선물'], ['ES=F', 'S&P500 선물']];
+async function futTick() {
+  const b = proxyBase(); if (!b || document.hidden || !S.settings.auto || FUT.busy || Date.now() - FUT.at < 30e3) return; FUT.busy = true; FUT.at = Date.now();
+  try {
+    const j = await jget(`${b}/api/batch?s=${encodeURIComponent(FUT_ROWS.map(r => r[0]).join(','))}`, 8000, { cache: 'no-store' }); let chg = false;
+    const d = {}; for (const [s] of FUT_ROWS) { const o = j[s]; if (o && o.c && o.c.length > 1) d[s] = { p: +o.c.at(-1), prev: +o.c.at(-2), t: +o.mt || 0 }; }
+    if (Object.keys(d).length) { chg = JSON.stringify(d) !== JSON.stringify(FUT.d); FUT.d = d; }
+    if (chg && (view === 'today' || view === 'market')) softRender();
+  } catch (e) { /* 다음에 다시 */ }
+  FUT.busy = false;
+}
+function futLine() {
+  if (!FUT.d) return '';
+  const rows = FUT_ROWS.filter(([s]) => FUT.d[s]).map(([s, n]) => { const x = FUT.d[s], c = x.p / x.prev - 1; return `<span>${n} <b>${x.p.toLocaleString('en-US', { maximumFractionDigits: 0 })}</b> <span class="${cls(c)}">${F.pct(c)}</span></span>`; });
+  const at = Math.max(...Object.values(FUT.d).map(x => x.t)), hm = at ? new Date(at * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '';
+  return `<div class="card futline"><div class="small muted">야간·장외 분위기(지수 선물${hm ? ' · ' + hm + ' 기준' : ''})</div><div class="row small" style="gap:14px">${rows.join('')}</div></div>`;
 }
 const extHours = () => { const t = etNow(); return t.wd >= 1 && t.wd <= 5 && !US_HOL.has(t.date) && t.mins >= 240 && t.mins < 1200 && !marketOpen(); };
-const extName = x => x.s === 'pre' ? '프리장' : extHours() && etDay(x.t) === etNow().date ? '애프터장' : '애프터장 마감';
+const extName = x => x.kr ? (x.s === 'pre' ? '프리마켓(NXT)' : krExtHours() ? '애프터마켓(NXT)' : '애프터 마감(NXT)') : x.s === 'pre' ? '프리장' : extHours() && etDay(x.t) === etNow().date ? '애프터장' : '애프터장 마감';
 async function extTick(force) {
-  if (document.hidden || !S.settings.auto || marketOpen() || extBusy) return;
-  if (!force && Date.now() - extAt < (extHours() ? 25e3 : 15 * 6e4)) return;   // 장외 시간에는 약 30초, 그 밖(밤·주말)은 15분마다
-  const syms = [...new Set(watchSyms().length ? [...S.holdings.map(h => h.sym), ...S.watch.map(w => w.sym)] : [])].filter(isUS).slice(0, 30);
+  futTick(); if (document.hidden || !S.settings.auto || extBusy) return;
+  if (!force && Date.now() - extAt < (extHours() || krExtHours() ? 25e3 : 15 * 6e4)) return;   // 장외 시간에는 약 30초, 그 밖(밤·주말)은 15분마다
+  const syms = [...new Set(watchSyms().length ? [...S.holdings.map(h => h.sym), ...S.watch.map(w => w.sym)] : [])].filter(s => isKR(s) ? !krOpen() : isUS(s) && !marketOpen()).slice(0, 30);
   const bases = []; if (proxyBase()) bases.push(proxyBase()); if (localApi()) bases.push('');
   if (!syms.length || !bases.length) return; extBusy = true; extAt = Date.now();
   try {
@@ -202,7 +227,7 @@ async function extTick(force) {
       try {
         const j = await jget(`${b}/api/ext?s=${encodeURIComponent(syms.join(','))}`, 8000, { cache: 'no-store' }); let chg = 0;
         for (const s of syms) { const o = j[s]; if (o && o.p > 0 && o.reg > 0 && o.t > 0 && (o.s === 'pre' || o.s === 'post')) { if (!EXT[s] || EXT[s].p !== o.p || EXT[s].s !== o.s) chg++; EXT[s] = { p: +o.p, reg: +o.reg, t: +o.t, s: o.s }; } else if (s in j && EXT[s]) { delete EXT[s]; chg++; } }
-        if (chg) { IDB.set('ext', EXT); if (view === 'acct' || view === 'stock') softRender(); }
+        if (chg) { IDB.set('ext', EXT); if (view === 'acct' || view === 'stock' || view === 'today') softRender(); }
         break;
       } catch (e) { /* 다음 경로 */ }
     }
@@ -376,7 +401,7 @@ function vToday() {
   const heat = cn ? cn.score : m ? 100 - m.fear : null;   // 게이지 위치: 0=극단적 공포, 100=극단적 탐욕
   let h = `<div class="hero ${mood[1]}"><button class="hero-main" data-dt="${dtk}"><span class="l">시장 온도</span><b class="verdict">${esc(mHead)}</b><span class="sub">${esc(mSub || (cn ? 'CNN 공포탐욕 지수 기준' : '자체 공포지수 기준'))}</span>${heat == null || !isFinite(heat) ? '' : `<span class="gauge" aria-hidden="true"><i style="left:${clamp(heat, 2, 98).toFixed(1)}%"></i></span><span class="gauge-l" aria-hidden="true"><span>극단적 공포</span><span>중립</span><span>극단적 탐욕</span></span>`}</button><div class="hero-stats"><button data-dt="${dtk}"><span class="l">${cn ? '공포탐욕' : '공포지수'}</span><b>${cn ? cn.score.toFixed(1) : F.n1(m?.fear)}</b><span class="sub">${cn ? esc(CNN_KO[cn.rating] || cn.rating) + ' · CNN' : '자체 계산'}</span></button><button data-dt="px:^VIX"><span class="l">VIX</span><b>${F.n1(m?.vix)}</b><span class="sub">${m?.inv ? (m.inv >= 1 ? '기간구조 역전' : '기간구조 정상') : '–'}</span></button><button data-dt="qdd"><span class="l">QQQ 낙폭</span><b>${F.pct(m?.qdd, 0)}</b><span class="sub">약세 섹터 ${F.p0(m?.breadth)}</span></button></div></div>`;
   const lv = x => x.lv.lens[L], buys = items.filter(x => lv(x).k > 0 && !lv(x).over && lv(x).fresh).sort((a, b) => lv(b).score - lv(a).score), trims = items.filter(x => lv(x).over), watch = items.filter(x => !lv(x).over && !(lv(x).k > 0 && lv(x).fresh) && (lv(x).k > 0 || lv(x).score >= 25)).sort((a, b) => lv(b).score - lv(a).score).slice(0, 6);
-  const card = x => { const p = planFor(x.w.sym, L), l = x.lv.lens[L], chg = dayChg(x.w.sym, x.lv.price); return `<button class="act ${p.kind}" data-go="${esc(x.w.sym)}">${ring(l.score, L)}<span class="act-b"><span class="act-h"><span class="t">${esc(dispName(x.w))}</span><span class="act-p">${fmtPx(x.w.sym, x.lv.price)}${chg == null ? '' : `<span class="chg ${cls(chg)}">${F.pct(chg)}</span>`}</span></span><span class="act-tags">${actPill(l, p)}${x.w.lev > 1 ? pill(x.w.lev + 'x', 'warn') : ''}${isKR(x.w.sym) ? pill('미국 지표 기준', 'mut') : ''}</span><span class="s">${whole(p.label)}${p.amount ? ' · <span class="nowrap">' + fmtAmt(x.w.sym, p.amount) + ' (' + p.shares + '주)</span>' : ''}</span></span></button>`; };
+  const card = x => { const p = planFor(x.w.sym, L), l = x.lv.lens[L], chg = dayChg(x.w.sym, x.lv.price); return `<button class="act ${p.kind}" data-go="${esc(x.w.sym)}">${ring(l.score, L)}<span class="act-b"><span class="act-h"><span class="t">${esc(dispName(x.w))}</span><span class="act-p">${fmtPx(x.w.sym, x.lv.price)}${chg == null ? '' : `<span class="chg ${cls(chg)}">${F.pct(chg)}</span>`}</span></span>${extChip(x.w.sym)}<span class="act-tags">${actPill(l, p)}${x.w.lev > 1 ? pill(x.w.lev + 'x', 'warn') : ''}${isKR(x.w.sym) ? pill('미국 지표 기준', 'mut') : ''}</span><span class="s">${whole(p.label)}${p.amount ? ' · <span class="nowrap">' + fmtAmt(x.w.sym, p.amount) + ' (' + p.shares + '주)</span>' : ''}</span></span></button>`; };
   h += `<div class="card todaycard"><h2>오늘의 신호 <span class="muted small">점수는 확률이 아닙니다</span></h2>`;
   if (!items.length) h += `<div class="empty">시세를 받는 중이거나 데이터가 없습니다. 우측 상단 ↻ 를 눌러보세요.</div>`;
   else {
@@ -386,7 +411,7 @@ function vToday() {
     if (trims.length) h += `<h3 style="margin:10px 0 8px">과열 — 신규 매수 중단</h3>` + trims.map(card).join('');
     if (watch.length) h += `<details style="margin-top:10px"><summary class="b" style="cursor:pointer;padding:6px 0">관찰·지속 중 (${watch.length})</summary><div style="margin-top:8px">` + watch.map(card).join('') + `</div></details>`;
   }
-  h += `</div>` + earnDdayCard() + fxCard();
+  h += `</div>` + futLine() + earnDdayCard() + fxCard();
   const al = (S.alertLog || []).filter(a => Date.now() - a.t < 48 * 36e5).slice(0, 3); if (al.length) h += `<div class="card"><h2>가격 알림</h2>${al.map(a => `<div class="small" style="padding:3px 0">${esc(a.msg)} <span class="muted">${new Date(a.t).toLocaleString('ko-KR', { hour12: false })}</span></div>`).join('')}</div>`;
   $('#v-today').innerHTML = h;
 }
@@ -449,7 +474,7 @@ document.addEventListener('touchmove', e => { if (SORT?.on) e.preventDefault(); 
 document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-drag]')) e.preventDefault(); });
 window.addEventListener('click', e => { if (Date.now() - sortedAt < 350) { e.preventDefault(); e.stopPropagation(); } }, true);   // 끌고 놓은 직후의 클릭(종목 선택)은 무시
 // 종목 화면의 참고 카드는 접어 두고 눌러서 편다(제목 줄에 요약). 편 상태는 다시 그려도 유지
-const FOLD = ['종목 비교', '배당·분할', '내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '가격 알림', '내부자·기관', '주요 뉴스', '차트 분석 요약', '투자지표', 'CTA·헤지펀드', '위험 점검', '거래 내역', '내 매매 기준', '앱 · 백업'];
+const FOLD = ['신호 근거', '종목 비교', '배당·분할', '내 가격대 기록', '고점 대비 하락', '실적·예상 범위', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '가격 알림', '내부자·기관', '주요 뉴스', '차트 분석 요약', '투자지표', 'CTA·헤지펀드', '위험 점검', '거래 내역', '내 매매 기준', '앱 · 백업'];
 const OPENED = new Set();
 const foldKey = d => view + '|' + (d.querySelector(':scope > summary') || {}).textContent?.replace(/[\d$₩.,%+-]+/g, '').slice(0, 24);
 function foldCards(el) {
@@ -511,9 +536,9 @@ function vStock() {
 const OHLC = {}, OHLC_AT = {}; let TACHECK = null, taAt = 0;
 const LAY = { ma20: true, ma50: true, ma120: true, ma200: true, bb: false, tl: true, lt: false, sr: true, pat: true, cross: true, gap: false, sig: true, ev: true };
 const LAY_NAMES = [['ma20', '20일'], ['ma50', '50일'], ['ma120', '120일'], ['ma200', '200일'], ['bb', '볼린저'], ['cross', '골든·데드'], ['tl', '추세선'], ['lt', '장기선'], ['sr', '지지·저항'], ['pat', '패턴'], ['gap', '갭'], ['sig', '과거 신호'], ['ev', '일정']];
-const SUBS = [['vol', '거래량'], ['rsi', 'RSI'], ['macd', 'MACD'], ['rs', '상대강도']]; let SUB = 'vol';
+const SUBS = [['vol', '거래량'], ['rsi', 'RSI'], ['cci', 'CCI'], ['macd', 'MACD'], ['rs', '상대강도']]; let SUB = 'vol';
 const IND = new WeakMap();   // 봉 자료별 보조지표(다시 그릴 때 재계산하지 않게)
-function indicators(b) { let m = IND.get(b); if (!m) { m = { ma: Object.fromEntries(TA.MAS.map(n => [n, TA.sma(b.c, n)])), bb: TA.bollinger(b.c), rsi: TA.rsiAll(b.c), macd: TA.macdAll(b.c), cross: TA.crosses(b.c) }; IND.set(b, m); } return m; }
+function indicators(b) { let m = IND.get(b); if (!m) { m = { ma: Object.fromEntries(TA.MAS.map(n => [n, TA.sma(b.c, n)])), bb: TA.bollinger(b.c), rsi: TA.rsiAll(b.c), cci: TA.cci(b.h && b.h.length ? b : { ...b, h: b.c, l: b.c }), macd: TA.macdAll(b.c), cross: TA.crosses(b.c) }; IND.set(b, m); } return m; }
 const MA_COL = { 20: '#d97706', 50: '#db2777', 120: '#65a30d', 200: '#0891b2' }, UPLINE = '#7c3aed', SRLINE = '#ea580c', PATLINE = '#0d9488', LTLINE = '#a16207', BBLINE = '#64748b';
 function parseBars(j) {
   const r = j.chart.result[0], q = r.indicators.quote[0], b = { d: [], o: [], h: [], l: [], c: [], v: [] };
@@ -623,7 +648,7 @@ function chartPinch(e) {
 for (const ev of ['touchstart', 'touchmove']) document.addEventListener(ev, chartPinch, { passive: false });
 for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, e => { if (e.touches.length < 2) PINCH = null; });
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => { if (PINCH || e.target?.id === 'cv') e.preventDefault(); }, { passive: false });   // 아이폰의 확대 몸짓
-const drawHint = () => VP.take > 600 && !DRAW ? '긴 기간에서는 이동평균·장기선·큰 교차만 표시합니다 · 옆으로 끌어 이동' : DRAW === 'h' ? '선을 둘 가격을 한 번 누르세요(고가·저가 근처는 자동으로 맞춥니다)' : DRAW === 'line' ? (PEND ? '두 번째 점을 누르세요' : '첫 번째 점을 누르세요(고가·저가 근처는 자동으로 맞춥니다)') : '옆으로 끌면 날짜 이동 · 두 손가락(마우스 휠)으로 확대 · 누르면 그날 값';
+const drawHint = () => VP.take > 600 && !DRAW ? '긴 기간에서는 이동평균·장기선·큰 교차만 표시합니다 · 옆으로 끌어 이동' : DRAW === 'h' ? '선을 둘 가격을 한 번 누르세요(고가·저가 근처는 자동으로 맞춥니다)' : DRAW === 'line' ? (PEND ? '두 번째 점을 누르세요' : '첫 번째 점을 누르세요(고가·저가 근처는 자동으로 맞춥니다)') : '옆으로 끌면 날짜 이동 · 두 손가락(마우스 휠)으로 확대 · 누르면 그날 값 · 길게 누르면 가격·날짜 선';
 function setView(take, end) {
   if (!CHART) return; const n = CHART.b.c.length; VP.take = Math.round(clamp(take, Math.min(20, n), n)); VP.back = end == null ? 0 : clamp(n - 1 - Math.round(end), 0, n - VP.take);
   document.querySelectorAll('[data-rng]').forEach(x => x.setAttribute('aria-pressed', String(!VP.back && VP.take === RANGE_N[x.dataset.rng])));
@@ -637,13 +662,26 @@ function chartButton(kind, v) {
   else { DRAW = DRAW === v ? null : v; PEND = null; }
   render();
 }
+let CROSS = null;   // 차트를 길게 누른(마우스는 올린) 위치 — 그 지점의 가격과 날짜를 표시
+function paintCross(g, { sym, b, col, W, H, pl, pr, pt, ph, X, inv, idx }) {
+  if (!CROSS || CROSS.sym !== sym) return;
+  const i = idx(CROSS.x), x = X(i), inPx = CROSS.y <= pt + ph, y = clamp(CROSS.y, pt, pt + ph), ink = col('--ink'), card = col('--card');
+  g.save(); g.strokeStyle = ink; g.lineWidth = 1; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, pt); g.lineTo(x, H - 16); if (inPx) { g.moveTo(pl, y); g.lineTo(W - pr, y); } g.stroke(); g.setLineDash([]);
+  g.font = 'bold 12px ' + CFONT.replace(/^.*?px /, ''); g.textAlign = 'left';
+  if (inPx) { const v = inv(y), s = isKR(sym) ? Math.round(v).toLocaleString('en-US') : v.toFixed(2); g.fillStyle = ink; g.fillRect(W - pr, y - 10, pr, 20); g.fillStyle = card; g.fillText(s, W - pr + 3, y + 4.5); }
+  const d = b.d[i], w = g.measureText(d).width + 10, dx = clamp(x - w / 2, pl, W - pr - w); g.fillStyle = ink; g.fillRect(dx, H - 16, w, 16); g.fillStyle = card; g.fillText(d, dx + 5, H - 4); g.restore();
+}
 function drawChart(sym, b, A, ev) {
   const cv = $('#cv'); if (!cv || !b) return; CHART = { sym, b, A, ev }; PTRS.clear(); paintChart();
   const at = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }, g = () => cv._geo;
-  let drag = null;
+  let drag = null, press = 0;
+  const unpress = () => { clearTimeout(press); press = 0; };
+  const cross = p => { CROSS = { sym, x: p.x, y: p.y }; const G = g(); showBar(G.idx(p.x)); if (p.y <= G.pt + G.ph) $('#cvInfo').textContent += ` · 누른 위치 ${fmtPx(sym, G.inv(clamp(p.y, G.pt, G.pt + G.ph)))}`; };
+  cv.addEventListener('touchmove', e => { if (drag && drag.cross) e.preventDefault(); }, { passive: false });   // 값을 보는 중에는 화면이 밀리지 않게
+  cv.addEventListener('contextmenu', e => e.preventDefault());
   const showBar = i => {
-    hover = i; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i), I = indicators(b), n1 = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
-    const sub = SUB === 'rs' ? (() => { const q = rsLine(sym, b, g().s0, g().end); return q && q.v[i] != null ? ' · ' + q.n + ' ' + q.v[i].toFixed(1) : ''; })() : SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : '';
+    hover = i; if (i == null) return; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i), I = indicators(b), n1 = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
+    const sub = SUB === 'rs' ? (() => { const q = rsLine(sym, b, g().s0, g().end); return q && q.v[i] != null ? ' · ' + q.n + ' ' + q.v[i].toFixed(1) : ''; })() : SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'cci' ? ' · CCI ' + n1(I.cci[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : '';
     $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + sub + (k ? ` · ${k}차 신호일` : ''); paintChart();
   };
   const tap = p => {
@@ -660,21 +698,24 @@ function drawChart(sym, b, A, ev) {
     try { cv.setPointerCapture(e.pointerId); } catch (x) { }
     PTRS.set(e.pointerId, at(e));
     drag = PTRS.size === 1 ? { ...at(e), end: g().end, moved: false } : null;   // 두 손가락은 위의 chartPinch 가 맡는다
+    unpress(); if (drag && !DRAW) { const p = at(e); press = setTimeout(() => { if (drag && !drag.moved && PTRS.size === 1) { drag.cross = true; try { navigator.vibrate?.(10); } catch (x) { } cross(p); } }, 350); }
   };
   cv.onpointermove = e => {
     const p = at(e);
-    if (!PTRS.has(e.pointerId)) { if (e.pointerType === 'mouse' && !DRAW) showBar(g().idx(p.x)); return; }
+    if (!PTRS.has(e.pointerId)) { if (e.pointerType === 'mouse' && !DRAW) cross(p); return; }
     PTRS.set(e.pointerId, p);
-    if (PINCH || PTRS.size >= 2 || !drag) return; const dx = p.x - drag.x;
+    if (PINCH || PTRS.size >= 2 || !drag) return unpress(); if (drag.cross) return cross(p); const dx = p.x - drag.x;
+    if (Math.hypot(dx, p.y - drag.y) > 8) unpress();
     if (!drag.moved && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(p.y - drag.y)) drag.moved = true;
-    if (drag.moved) { hover = null; setView(VP.take, drag.end - dx / g().slot); }
+    if (drag.moved) { hover = null; CROSS = null; setView(VP.take, drag.end - dx / g().slot); }
   };
   cv.onpointerup = e => {
     const p = at(e), was = PTRS.size; PTRS.delete(e.pointerId);
-    if (was === 1 && drag && !drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) < 8) tap(p);
+    unpress(); if (was === 1 && drag && !drag.moved && !drag.cross && Math.hypot(p.x - drag.x, p.y - drag.y) < 8) { CROSS = null; tap(p); }
     drag = PTRS.size === 1 ? { ...[...PTRS.values()][0], end: g().end, moved: true } : null;   // 확대 뒤 남은 손가락은 이동만(값 선택 아님)
   };
-  cv.onpointercancel = e => { PTRS.delete(e.pointerId); drag = null; };
+  cv.onpointercancel = e => { unpress(); PTRS.delete(e.pointerId); drag = null; };
+  cv.onpointerleave = e => { if (e.pointerType === 'mouse' && !PTRS.size && CROSS) { CROSS = null; paintChart(); } };
   cv.addEventListener('wheel', e => {
     e.preventDefault(); const G = g(), n = b.c.length; hover = null;
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return setView(VP.take, G.end + e.deltaX / G.slot);
@@ -744,7 +785,7 @@ function paintChart() {
   g.restore();
   if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; g.fillStyle = mut; g.fillText('거래량', pl + 2, pt + ph + 12); }
   else if (sub) {   // 보조지표 칸: 선 1~2개, 기준선, 막대(MACD)
-    const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, rs: (q => ({ a: [q ? q.v : []], lv: [100], n: q ? q.n : '상대강도(기준 지수 자료 없음)' }))(sub === 'rs' ? rsLine(sym, b, s0, end) : null) }[sub];
+    const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(20)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, rs: (q => ({ a: [q ? q.v : []], lv: [100], n: q ? q.n : '상대강도(기준 지수 자료 없음)' }))(sub === 'rs' ? rsLine(sym, b, s0, end) : null) }[sub];
     let mn = spec.lo, mx = spec.hi; if (mn == null) { mn = Math.min(...spec.lv); mx = Math.max(...spec.lv); for (let i = s0; i <= end; i++) for (const a of spec.a.concat(spec.bar ? [spec.bar] : [])) if (a[i] != null) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); } if (mn === mx) mx = mn + 1; }
     const Z = v => top + (1 - (v - mn) / (mx - mn)) * hh; g.strokeStyle = col('--line'); g.lineWidth = 1; seg(pl, top - 3, W - pr, top - 3);
     for (const v of spec.lv) { g.strokeStyle = mut; g.globalAlpha = .6; seg(pl, Z(v), W - pr, Z(v), [3, 3]); g.globalAlpha = 1; g.fillStyle = mut; g.fillText(String(v), W - pr + 4, Z(v) + 4); }
@@ -765,6 +806,7 @@ function paintChart() {
   if (near && LAY.sr) for (const q of A.levels.sup.concat(A.levels.res).sort((x, y) => Math.abs(x.p - b.c[end]) - Math.abs(y.p - b.c[end]))) if (Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, SRLINE);
   g.fillStyle = mut; g.fillText(b.d[s0], pl, H - 4); g.textAlign = 'right'; g.fillText(b.d[end], W - pr, H - 4); g.textAlign = 'center'; g.fillText(b.d[s0 + (take >> 1)].slice(5), X(s0 + (take >> 1)), H - 4); g.textAlign = 'left';
   if (hover != null && hover >= s0 && hover <= end) { g.strokeStyle = mut; g.lineWidth = 1; seg(X(hover), pt, X(hover), pt + ph + vh, [3, 3]); seg(pl, Y(b.c[hover]), W - pr, Y(b.c[hover]), [3, 3]); }
+  paintCross(g, { sym, b, col, W, H, pl, pr, pt, ph, X, inv, idx: cv._geo.idx });
 }
 
 /* ───────── 검증 ───────── */
@@ -936,7 +978,7 @@ function vMarket() {
   const mt = mktTable(), pick = ss => mt.filter(r => ss.includes(r[1])).map(mrow).join('');
   const panel = (title, body) => `<section class="mk3"><h3>${title}</h3><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
   let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><p class="small muted mk3hint">좌우로 넘겨 보세요 · 주가·변동성 / 금리·채권 / 원자재·경제</p><div class="mk3s">${panel('주가·변동성', pick(['^KS11', '^KQ11', 'SPY', 'QQQ', 'IWM', '^SOX', '^VIX']))}${panel('금리·채권', pick(['^TNX', '^FVX']) + macroRows(['T2Y', 'T3M', 'DFII10', 'BAMLH0A0HYM2']))}${panel('원자재·경제', pick(['CL=F', 'GC=F', 'HG=F']) + macroRows(['NFCI', 'ICSA', 'UNRATE']) + '')}</div></div>`;
-  h += newsMarketCard() + ctaCard() + calCard();
+  h += futLine() + newsMarketCard() + ctaCard() + calCard();
   el.innerHTML = h; foldCards(el);
 }
 

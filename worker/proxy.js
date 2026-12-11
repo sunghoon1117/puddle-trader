@@ -19,6 +19,12 @@ const naverItems = list => list.map(x => {
   if (!SYM.test(sym)) return null;
   return { sym, name: String(x.name || '').slice(0, 60), type: /\/etf\//i.test(x.url || '') || KR_ETF.test(x.name || '') ? 'etf' : 'stock', ex: String(x.typeName || '').slice(0, 20) };
 }).filter(Boolean).slice(0, 8);
+// 네이버 실시간 시세의 장외(NXT) 값 → {p, t, s:'pre'|'post', reg}. 정규장 값 대비 등락은 앱이 KRX 종가로 계산한다
+function krExtQuote(x) {
+  const o = x && x.overMarketPriceInfo; if (!o) return null;
+  const p = +String(o.overPrice || '').replace(/,/g, ''), t = Math.floor(Date.parse(o.localTradedAt) / 1000), s = o.tradingSessionType === 'PRE_MARKET' ? 'pre' : o.tradingSessionType === 'AFTER_MARKET' ? 'post' : null;
+  return p > 0 && t > 0 && s ? { p, t, s, reg: p } : null;
+}
 // 5분봉에서 마지막 체결 → 정규장 밖(미 동부 09:30 전·16:00 후)이고 정규장 마지막 값보다 새로우면 장외 가격
 const ET = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
 function extQuote(res) {
@@ -100,6 +106,13 @@ async function handle(req, env) {
       const syms = (u.searchParams.get('s') || '').toUpperCase().split(',').map(s => s.trim()).filter(Boolean).slice(0, 30);
       if (!syms.length || !syms.every(s => SYM.test(s))) return reply({ error: 'bad request' }, 400);
       const one = async s => {
+        if (/\.K[SQ]$/.test(s)) {   // 한국 종목: 대체거래소(NXT) 프리·애프터마켓 값(네이버 공개 시세)
+          try {
+            const r = await fetch(`https://polling.finance.naver.com/api/realtime/domestic/stock/${s.slice(0, -3)}`, { headers: UA, cf: { cacheTtl: 20, cacheEverything: true } });
+            if (!r.ok) return null;
+            return [s, krExtQuote(((await r.json()).datas || [])[0])];
+          } catch (e) { return null; }
+        }
         for (const h of HOSTS) {
           try {
             const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=1d&interval=5m&includePrePost=true`, { headers: UA, cf: { cacheTtl: 20, cacheEverything: true } });
