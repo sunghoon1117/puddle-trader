@@ -347,3 +347,5 @@ button,summary,.chip,.act{touch-action:manipulation}
 .dsh{margin:0;font-weight:800;font-size:1.15rem}.dsr{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:start;padding:5px 0;border-bottom:1px solid var(--line);font-size:.86rem;line-height:1.5}.dsr:last-of-type{border-bottom:0}.dsr .pill{text-align:center;padding:1px 4px}
 
 .futline{display:grid;gap:8px}.futline .row{margin:0!important;gap:6px 18px!important}.futline .row>*{line-height:1.4}
+
+.chips:has(>[data-lay]){grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.chips>[data-lay]{padding:7px 2px;font-size:.8rem;letter-spacing:-.02em;white-space:nowrap}.chip[data-lay] .dot{width:8px;height:8px;margin-right:4px}
