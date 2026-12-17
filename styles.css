@@ -349,3 +349,11 @@ button,summary,.chip,.act{touch-action:manipulation}
 .futline{display:grid;gap:8px}.futline .row{margin:0!important;gap:6px 18px!important}.futline .row>*{line-height:1.4}
 
 .chips:has(>[data-lay]){grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.chips>[data-lay]{padding:7px 2px;font-size:.8rem;letter-spacing:-.02em;white-space:nowrap}.chip[data-lay] .dot{width:8px;height:8px;margin-right:4px}
+
+.evt .evg{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:start;margin-top:6px;font-weight:400}.evl{font-size:.74rem;color:var(--mut);padding-top:4px}
+.evcs{display:flex;flex-wrap:wrap;gap:4px 5px;min-width:0}.evk{background:var(--soft);border-radius:8px;padding:3px 8px;font-size:.78rem;line-height:1.35;color:var(--ink);font-variant-numeric:tabular-nums}.evk.b{font-weight:700}.evk.pos{color:var(--good)}.evk.neg{color:var(--bad)}.evk.muted{background:none;padding-left:0;color:var(--mut)}
+
+.thx{margin:8px 0 2px;background:var(--soft);border-radius:12px;padding:10px 12px}.thh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:.82rem;color:var(--mut);margin-bottom:8px}
+.thg{display:grid;grid-template-columns:64px 1fr 1fr;gap:4px 8px;font-size:.82rem;align-items:center}.thg>b{font-weight:600;color:var(--mut);font-size:.74rem;text-align:right}.thg>span{color:var(--mut);font-size:.76rem}.thg>em{font-style:normal;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.thg>em.m{font-weight:500;color:var(--mut)}.thg>em.hi{color:var(--good)}.thx>.small{margin-top:6px}
+
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:st}.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:10px;align-items:start;background:var(--soft);border-radius:12px;padding:10px 12px;counter-increment:st}.steps li::before{content:counter(st);grid-row:span 2;width:28px;height:28px;border-radius:50%;background:var(--acc);color:var(--acc-ink,#fff);font-weight:700;display:grid;place-items:center;font-size:.85rem}.steps li b{font-size:.92rem}.steps li span{line-height:1.45}
