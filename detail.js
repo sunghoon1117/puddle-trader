@@ -378,17 +378,17 @@ function daySummary(w, bars, ta, ctx) {
   // 시장 대비
   let verdict = '';
   if (resid != null) {
-    verdict = Math.abs(resid) < 0.01 ? `${bn} 움직임(${pct(bm)})과 거의 같이 움직임` : resid > 0 ? `${bn}(${pct(bm)})보다 강함 — 종목 자체 요인 가능성` : `${bn}(${pct(bm)})보다 약함 — 종목 자체 요인 가능성`;
-    if (Math.abs(resid) >= 0.01) why.push(`${bn} ${pct(bm)}${lev !== 1 ? ` × ${lev}` : ''} 기준 예상 ${pct(exp)} → 실제 ${pct(d1)} (차이 ${(resid >= 0 ? '+' : '') + (resid * 100).toFixed(1)}%p)`); else why.push(`${bn} ${pct(bm)} 와 같은 방향·크기라 시장 영향이 대부분`);
+    verdict = Math.abs(resid) < 0.01 ? `${bn}와 같은 흐름 — ${bn} ${pct(bm)}` : resid > 0 ? `${bn}보다 강함 — ${bn} ${pct(bm)}, 종목 요인 가능성` : `${bn}보다 약함 — ${bn} ${pct(bm)}, 종목 요인 가능성`;
+    if (Math.abs(resid) >= 0.01) why.push(`시장 기준 예상 ${pct(exp)}${lev !== 1 ? `(${lev}배)` : ''} · 실제 ${pct(d1)}`); else why.push(`시장 영향이 대부분`);
   }
   // 실적
   const pf = POS[posFile(w.sym)], last = pf && pf.earn && pf.earn.past && pf.earn.past[0], nx = pf && pf.earn && pf.earn.next, ed = nx && nx.d ? daysLeft(nx.d) : null;
-  if (last && (Date.parse(a.d.at(-1)) - Date.parse(last.d)) / 864e5 <= 2 && Date.parse(a.d.at(-1)) >= Date.parse(last.d)) why.unshift(`최근 실적 발표(${last.d.slice(5)})${last.surprise != null ? ` — 예상 대비 ${last.surprise >= 0 ? '+' : ''}${last.surprise}%` : ''}`);
-  else if (ed != null && ed >= 0 && ed <= 7) why.push(`실적 발표 ${ed === 0 ? '오늘' : 'D-' + ed} — 발표 전후 변동 확대 주의`);
+  if (last && (Date.parse(a.d.at(-1)) - Date.parse(last.d)) / 864e5 <= 2 && Date.parse(a.d.at(-1)) >= Date.parse(last.d)) why.unshift(`최근 실적 발표 ${last.d.slice(5)}${last.surprise != null ? ` · 예상 대비 ${last.surprise >= 0 ? '+' : ''}${last.surprise}%` : ''}`);
+  else if (ed != null && ed >= 0 && ed <= 7) why.push(`실적 발표 ${ed === 0 ? '오늘' : 'D-' + ed} · 변동 확대 주의`);
   // 뉴스
   const nw = NEWS[w.sym] && NEWS[w.sym].d && NEWS[w.sym].d.items || [], recent = nw.filter(x => Date.now() / 1000 - x.t < 2 * 86400).slice(0, 2);
-  for (const x of recent) why.push(`뉴스 · ${TRN.map[x.title] || x.title} (${x.src})`);
-  if (!recent.length && Math.abs(d1) >= 0.03) why.push('최근 이틀 주요 뉴스 없음 — 시장·업종 흐름일 가능성');
+  for (const x of recent) why.push(`${TRN.map[x.title] || x.title} · ${x.src}`);
+  if (!recent.length && Math.abs(d1) >= 0.03) why.push('최근 이틀 주요 뉴스 없음 · 시장·업종 흐름 가능성');
   // 오늘 차트
   if (bars && !bars.line && bars.c.length > 60 && String(bars.d.at(-1)).slice(0, 10) === a.d.at(-1)) {
     const m = bars.c.length - 1, o = bars.o[m], H = bars.h[m], Lw = bars.l[m], C = bars.c[m], pc = bars.c[m - 1], I = indicators(bars);
@@ -405,7 +405,7 @@ function daySummary(w, bars, ta, ctx) {
   const l2 = `최근 5일 ${F.pct(d5)} · 1개월 ${F.pct(d21)} · 52주 고점 대비 ${F.pct(dd)}`;
   // ── 종목 탭 전체 종합(신호·추세·위치·일정·옵션·수급·내부자·가치·내 상태) ──
   const ck = [], add = (tone, name, text) => { if (text) ck.push([tone, name, text]); }, cx = ctx || {}, p = cx.p, lv = cx.lv, px = lv ? lv.price : c[n - 1], fx = v => fmtPx(w.sym, v);
-  const ss = sigStats(w.sym); if (ss) add(ss.warn.length ? 'warn' : ss.on.length >= 3 ? 'good' : 'mut', '신호', `켜진 신호 ${ss.on.length}개 · 경고 ${ss.warn.length}개${ss.warn[0] ? ' (' + ss.warn[0].label + ')' : ''}${lv ? ` · 통합 ${lv.lens.C.score}점(추세 ${lv.lens.P.score} · 가치 ${lv.lens.D.score})` : ''}`);
+  const ss = sigStats(w.sym); if (ss) add(ss.warn.length ? 'warn' : ss.on.length >= 3 ? 'good' : 'mut', '신호', `통합 ${lv ? lv.lens.C.score : '–'}점 · 켜진 ${ss.on.length}개 · 경고 ${ss.warn.length}개${ss.warn[0] ? ' · ' + ss.warn[0].label : ''}`);
   if (ta && bars) {
     const m = ta.ma || {}, A = ta, slope = A.ma200prev && m[200] ? (m[200] > A.ma200prev ? '상승' : '하락') : null;
     const tr = !m[200] || !m[50] ? null : A.close > m[200] && A.close > m[50] && slope === '상승' ? ['good', '상승 추세'] : A.close < m[200] && A.close < m[50] ? ['bad', '하락 추세'] : ['warn', '방향 혼재'];
@@ -417,7 +417,7 @@ function daySummary(w, bars, ta, ctx) {
   { const lo = Math.min(...c.slice(-252)), pos = hi > lo ? (c[n - 1] - lo) / (hi - lo) : 1; add(pos >= .9 ? 'warn' : pos <= .15 ? 'good' : 'mut', '위치', `52주 범위의 ${Math.round(pos * 100)}% 지점${pos >= .9 ? '(고점권)' : pos <= .15 ? '(저점권)' : ''}`); }
   if (pf && pf.earn) { if (nx && nx.d && ed != null && ed <= 30) add(ed <= 7 ? 'warn' : 'mut', '실적', `다음 발표 ${String(nx.d).slice(5)}(D-${ed}${nx.src !== 'calendar' ? ', 추정' : ''})`); }
   if (pf && pf.em && pf.em.rows) { const td = new Date().toISOString().slice(0, 10), rows = pf.em.rows.filter(r => r[0] >= td), wk = rows.find(r => daysLeft(r[0]) >= 25) || rows.at(-1); if (wk && pf.em.spot) add('mut', '변동 폭', `옵션이 보는 ${daysLeft(wk[0])}일 예상 변동 ±${(wk[2] / pf.em.spot * 100).toFixed(0)}%`); }
-  if (pf && pf.opt && pf.opt.walls) { const cw = pf.opt.walls.call && pf.opt.walls.call[0], pw = pf.opt.walls.put && pf.opt.walls.put[0]; if (cw && pw) add('mut', '옵션', `미결제 최다 콜 ${fx(cw[0])}(${F.pct(cw[0] / px - 1)}) · 풋 ${fx(pw[0])}(${F.pct(pw[0] / px - 1)}) — 참고용, 과거 확인에서 가격을 막지 못함`); }
+  if (pf && pf.opt && pf.opt.walls) { const cw = pf.opt.walls.call && pf.opt.walls.call[0], pw = pf.opt.walls.put && pf.opt.walls.put[0]; if (cw && pw) add('mut', '옵션', `콜 최다 ${fx(cw[0])}(${F.pct(cw[0] / px - 1)}) · 풋 최다 ${fx(pw[0])}(${F.pct(pw[0] / px - 1)}) · 참고용`); }
   if (pf) {
     const sv = (pf.shortVol || []).filter(r => r[2] > 0); if (sv.length >= 5) { const ser = sv.map(r => r[1] / r[2] * 100), last = ser.at(-1), k = Math.min(20, ser.length), avg = ser.slice(-k).reduce((x, y) => x + y, 0) / k; add(last >= avg + 5 ? 'warn' : 'mut', '공매도', `거래 비중 ${last.toFixed(0)}%(최근 ${k}일 평균 ${avg.toFixed(0)}%)${pf.shortInt && pf.shortInt[0] && pf.shortInt[0][3] != null ? ` · 잔고 ${(+pf.shortInt[0][3]).toFixed(1)}일치 거래량` : ''}`); }
     const ins = pf.inst; if (ins && ins.pct != null) { const H = ins.holders || {}, g = k => H[k] && H[k][0] != null && isFinite(+H[k][0]) ? +H[k][0] : null, inc = g('Increased Positions'), dec = g('Decreased Positions'); add(inc != null && dec != null && inc + dec > 0 ? (inc > dec ? 'good' : 'warn') : 'mut', '기관', `보유 ${ins.pct.toFixed(0)}%${inc != null && dec != null ? ` · 지분 늘린 기관 ${inc.toLocaleString()} / 줄인 기관 ${dec.toLocaleString()}` : ''}(분기 지연)`); }
@@ -426,11 +426,11 @@ function daySummary(w, bars, ta, ctx) {
   { const ent = FEAT[w.sym], fair = ent && ent.fair, pr = fair && lv ? lv.price / fair : null, vc = valCalc(w.sym); if (pr != null) add(pr <= .85 ? 'good' : pr >= 1.2 ? 'warn' : 'mut', '가치', `추정 적정가 ${fx(fair)} 대비 현재 ${(pr * 100).toFixed(0)}%${pr <= .85 ? '(낮음)' : pr >= 1.2 ? '(높음)' : '(비슷)'}${typeof vc.per === 'number' ? ' · PER ' + vc.per.toFixed(0) + '배' : ''}`); }
   const hd = cx.hold; if (hd) add(hd.pl >= 0 ? 'good' : 'bad', '내 보유', `${hd.qty}주 · 평균 ${fx(hd.avg)} 대비 ${F.pct(hd.pl)} · 자산 비중 ${(hd.wt * 100).toFixed(0)}%`);
   { const al = (S.alerts || []).filter(x => x.sym === w.sym && x.on); if (al.length) { const nr = al.slice().sort((x, y) => Math.abs(x.price / px - 1) - Math.abs(y.price / px - 1))[0]; add('mut', '알림', `감시 ${al.length}건 · 가장 가까운 ${nr.dir === 'above' ? '≥' : '≤'} ${fx(nr.price)}(${F.pct(nr.price / px - 1)})`); } }
-  if (w.lev > 1) add('warn', '설정', `레버리지 ${w.lev}배 — 시장 움직임이 약 ${w.lev}배로 나타나고, 오르내림이 반복되면 가치가 깎임`);
+  if (w.lev > 1) add('warn', '설정', `레버리지 ${w.lev}배 · 변동도 ${w.lev}배, 횡보 땐 가치 감소`);
   const tone = { good: 'good', bad: 'bad', warn: 'warn', mut: 'mut' }, li = arr => arr.map(t => `<li>${esc(t)}</li>`).join('');
   const row = ([tn, nm, tx]) => `<div class="dsr"><span class="pill ${tone[tn]}">${esc(nm)}</span><span>${esc(tx)}</span></div>`;
   const head = [p && p.label ? p.label : '', verdict].filter(Boolean);
-  return `<div class="card daysum"><h2>오늘 한 줄 <span class="muted small">${esc(a.d.at(-1))} 기준</span></h2><p class="dsh ${cls(d1)}">${esc(l1)}</p>${p && p.label ? `<p class="small" style="margin:3px 0 0"><span class="pill ${p.kind === 'buy' ? 'good' : p.kind === 'trim' ? 'warn' : 'mut'}">지금 판단</span> ${esc(p.label)}</p>` : ''}${verdict ? `<p class="small" style="margin:5px 0 0">${esc(verdict)}</p>` : ''}<p class="small muted" style="margin:4px 0 0">${esc(l2)}</p>${why.length ? `<h3 class="newsh">왜 움직였나</h3><ul class="dsl">${li(why)}</ul>` : ''}${chart.length ? `<h3 class="newsh">오늘 차트 특징</h3><ul class="dsl">${li(chart)}</ul>` : ''}${ck.length ? `<h3 class="newsh">종목 종합 점검</h3>${ck.map(row).join('')}` : ''}<p class="small muted" style="margin:8px 0 0">자료로 확인되는 항목만 모았습니다. 원인을 단정하지 않으며 점수에는 반영되지 않습니다.</p></div>`;
+  return `<div class="card daysum"><h2>오늘 한 줄 <span class="muted small">${esc(a.d.at(-1))} 기준 · 점수에는 반영 안 됨</span></h2><p class="dsh ${cls(d1)}">${esc(l1)}</p>${p && p.label ? `<p class="small" style="margin:3px 0 0"><span class="pill ${p.kind === 'buy' ? 'good' : p.kind === 'trim' ? 'warn' : 'mut'}">판단</span> ${esc(p.label)}</p>` : ''}${verdict ? `<p class="small" style="margin:5px 0 0">${esc(verdict)}</p>` : ''}<p class="small muted" style="margin:4px 0 0">${esc(l2)}</p>${why.length ? `<h3 class="newsh">왜 움직였나</h3><ul class="dsl">${li(why)}</ul>` : ''}${chart.length ? `<h3 class="newsh">오늘 차트 특징</h3><ul class="dsl">${li(chart)}</ul>` : ''}${ck.length ? `<h3 class="newsh">종합 점검</h3>${ck.map(row).join('')}` : ''}</div>`;
 }
 
 // 2) 보유 종목 실적 D-day(오늘 탭) + 하루 전·당일 알림(알림을 켠 경우, 하루 한 번)
