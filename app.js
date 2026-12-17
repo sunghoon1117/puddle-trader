@@ -513,7 +513,7 @@ function vStock() {
   const q1 = dayChg(w.sym, lv.price);
   h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
   <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div></div>
-  ${daySummary(w, bars, ta)}
+  ${daySummary(w, bars, ta, { p, lv, L, hold })}
   ${signalCard(w.sym, sm)}
   ${newsCard(w)}
   ${ddCard(w.sym)}
@@ -538,9 +538,9 @@ function vStock() {
 const OHLC = {}, OHLC_AT = {}; let TACHECK = null, taAt = 0;
 const LAY = { ma20: true, ma50: true, ma120: true, ma200: true, bb: false, tl: true, lt: false, sr: true, pat: true, cross: true, gap: false, sig: true, ev: true };
 const LAY_NAMES = [['ma20', '20일'], ['ma50', '50일'], ['ma120', '120일'], ['ma200', '200일'], ['bb', '볼린저'], ['cross', '골든·데드'], ['tl', '추세선'], ['lt', '장기선'], ['sr', '지지·저항'], ['pat', '패턴'], ['gap', '갭'], ['sig', '과거 신호'], ['ev', '일정']];
-const SUBS = [['vol', '거래량'], ['rsi', 'RSI'], ['cci', 'CCI'], ['macd', 'MACD'], ['rs', '상대강도']]; let SUB = 'vol';
+const SUBS = [['vol', '거래량'], ['rsi', 'RSI'], ['cci', 'CCI'], ['macd', 'MACD'], ['tsi', 'TSI'], ['mfi', 'MFI'], ['rs', '상대강도']]; let SUB = 'vol';
 const IND = new WeakMap();   // 봉 자료별 보조지표(다시 그릴 때 재계산하지 않게)
-function indicators(b) { let m = IND.get(b); if (!m) { m = { ma: Object.fromEntries(TA.MAS.map(n => [n, TA.sma(b.c, n)])), bb: TA.bollinger(b.c), rsi: TA.rsiAll(b.c), cci: TA.cci(b.h && b.h.length ? b : { ...b, h: b.c, l: b.c }), macd: TA.macdAll(b.c), cross: TA.crosses(b.c) }; IND.set(b, m); } return m; }
+function indicators(b) { let m = IND.get(b); if (!m) { m = { ma: Object.fromEntries(TA.MAS.map(n => [n, TA.sma(b.c, n)])), bb: TA.bollinger(b.c), rsi: TA.rsiAll(b.c), cci: TA.cci(b.h && b.h.length ? b : { ...b, h: b.c, l: b.c }, 14), mfi: b.h && b.h.length && b.v && b.v.length ? TA.mfi(b, 14) : b.c.map(() => null), tsi: TA.tsi(b.c, 25, 13, 13), macd: TA.macdAll(b.c), cross: TA.crosses(b.c) }; IND.set(b, m); } return m; }
 const MA_COL = { 20: '#d97706', 50: '#db2777', 120: '#65a30d', 200: '#0891b2' }, UPLINE = '#7c3aed', SRLINE = '#ea580c', PATLINE = '#0d9488', LTLINE = '#a16207', BBLINE = '#64748b';
 function parseBars(j) {
   const r = j.chart.result[0], q = r.indicators.quote[0], b = { d: [], o: [], h: [], l: [], c: [], v: [] };
@@ -582,7 +582,7 @@ function chartCard(sym, b, A) {
   const mine = ((S.draws || {})[sym] || []).length;
   return `<div class="card full"><h2>차트 · 기술적 분석 <span class="muted small">선은 규칙으로 자동 · 참고</span></h2>
   <div class="chips">${Object.keys(RANGE_N).map(r => chip('data-rng', r, !VP.back && VP.take === RANGE_N[r], r)).join('')}</div>
-  ${nowRow(sym, b)}<canvas id="cv" class="candle" role="img" aria-label="${esc(sym)} 캔들 차트와 추세선"></canvas><div class="small muted" id="cvInfo" aria-live="polite">${drawHint()}</div>
+  ${nowRow(sym, b)}<canvas id="cv" class="candle" role="img" aria-label="${esc(sym)} 캔들 차트와 추세선"></canvas><div class="cvi small muted" id="cvInfo" aria-live="polite">${drawHint()}</div>
   <div class="small muted chl">아래 칸</div><div class="chips">${SUBS.map(([k, n]) => chip('data-sub', k, SUB === k, n)).join('')}</div>
   <div class="small muted chl">차트에 표시</div><div class="chips">${LAY_NAMES.map(([k, n]) => chip('data-lay', k, LAY[k], (MA_COL[k.slice(2)] && k.startsWith('ma') ? `<i class="dot" style="background:${MA_COL[k.slice(2)]}"></i>` : '') + n)).join('')}</div>
   <div class="small muted chl">확대·선 긋기</div><div class="chips">${act('data-chz', 'prev', '◀ 이전')}${act('data-chz', 'next', '다음 ▶')}${act('data-chz', 'in', '＋ 확대')}${act('data-chz', 'out', '－ 축소')}${act('data-chz', 'now', '최신으로')}${chip('data-draw', 'line', DRAW === 'line', '✎ 추세선')}${chip('data-draw', 'h', DRAW === 'h', '✎ 수평선')}${act('data-draw', 'undo', '되돌리기', !mine)}${act('data-draw', 'clear', `내 선 지우기${mine ? ' (' + mine + ')' : ''}`, !mine)}</div>
@@ -684,13 +684,26 @@ function drawChart(sym, b, A, ev) {
   const at = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }, g = () => cv._geo;
   let drag = null, press = 0;
   const unpress = () => { clearTimeout(press); press = 0; };
-  const cross = p => { CROSS = { sym, x: p.x, y: p.y }; const G = g(); showBar(G.idx(p.x)); if (p.y <= G.pt + G.ph) $('#cvInfo').textContent += ` · 누른 위치 ${fmtPx(sym, G.inv(clamp(p.y, G.pt, G.pt + G.ph)))}`; else if (G.sub && p.y >= G.sub.top - 4 && p.y <= G.sub.top + G.sub.hh + 4) $('#cvInfo').textContent += ` · 누른 위치 ${G.sub.f(G.sub.mn + (1 - (clamp(p.y, G.sub.top, G.sub.top + G.sub.hh) - G.sub.top) / G.sub.hh) * (G.sub.mx - G.sub.mn))}`; };
-  cv.addEventListener('touchmove', e => { if (drag && drag.cross) e.preventDefault(); }, { passive: false });   // 값을 보는 중에는 화면이 밀리지 않게
-  cv.addEventListener('contextmenu', e => e.preventDefault());
-  const showBar = i => {
-    hover = i; if (i == null) return; const chg = i ? F.pct(b.c[i] / b.c[i - 1] - 1) : '–', k = g().sig.get(i), I = indicators(b), n1 = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
-    const sub = SUB === 'rs' ? (() => { const q = rsLine(sym, b, g().s0, g().end); return q && q.v[i] != null ? ' · ' + q.n + ' ' + q.v[i].toFixed(1) : ''; })() : SUB === 'rsi' ? ' · RSI ' + n1(I.rsi[i]) : SUB === 'cci' ? ' · CCI ' + n1(I.cci[i]) : SUB === 'macd' ? ` · MACD ${n1(I.macd.line[i], 2)} / ${n1(I.macd.sig[i], 2)}` : '';
-    $('#cvInfo').textContent = b.line ? `${b.d[i]} · ${fmtPx(sym, b.c[i])} (${chg})` : `${b.d[i]} · 시 ${fmtPx(sym, b.o[i])} 고 ${fmtPx(sym, b.h[i])} 저 ${fmtPx(sym, b.l[i])} 종 ${fmtPx(sym, b.c[i])} (${chg}) · 거래량 ${qty(b.v[i])}` + sub + overlayText(sym, I, i) + (k ? ` · ${k}차 신호일` : ''); paintChart();
+  const cross = p => {
+    CROSS = { sym, x: p.x, y: p.y }; const G = g(), s = G.sub; let pos = '';
+    if (p.y <= G.pt + G.ph) pos = fmtPx(sym, G.inv(clamp(p.y, G.pt, G.pt + G.ph)));
+    else if (s && p.y >= s.top - 4 && p.y <= s.top + s.hh + 4) pos = s.f(s.mn + (1 - (clamp(p.y, s.top, s.top + s.hh) - s.top) / s.hh) * (s.mx - s.mn));
+    showBar(G.idx(p.x), pos);
+  };
+  const showBar = (i, pos) => {
+    hover = i; if (i == null) return; const I = indicators(b), k = g().sig.get(i), ch = i ? b.c[i] / b.c[i - 1] - 1 : null, up = !b.line && b.c[i] >= b.o[i];
+    const cell = (l, v, c = '') => `<div class="cvc"><span>${l}</span><b${c ? ` class="${c}"` : ''}>${v}</b></div>`, f = (v, d = 1) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
+    let h = `<div class="cvh"><b>${esc(String(b.d[i]))}</b>${ch == null ? '' : `<span class="chg ${cls(ch)}">${F.pct(ch)}</span>`}${k ? `<span class="pill good">${k}차 신호일</span>` : ''}${pos ? `<span class="cvpos">누른 위치 <b>${esc(pos)}</b></span>` : ''}</div>`;
+    if (b.line) h += `<div class="cvg">${cell('종가', fmtPx(sym, b.c[i]))}</div>`;
+    else h += `<div class="cvg">${cell('시가', fmtPx(sym, b.o[i]))}${cell('고가', fmtPx(sym, b.h[i]))}${cell('저가', fmtPx(sym, b.l[i]))}${cell('종가', fmtPx(sym, b.c[i]), up ? 'pos' : 'neg')}${b.v[i] ? cell('거래량', qty(b.v[i])) : ''}</div>`;
+    const ma = TA.MAS.filter(p => LAY['ma' + p] && I.ma[p][i] != null).map(p => `<span class="cvk"><i style="background:${MA_COL[p]}"></i>${p}일 <b>${fmtPx(sym, I.ma[p][i])}</b> <em class="${cls(b.c[i] / I.ma[p][i] - 1)}">${F.pct(b.c[i] / I.ma[p][i] - 1)}</em></span>`);
+    if (LAY.bb && I.bb.up[i] != null) ma.push(`<span class="cvk"><i style="background:${BBLINE}"></i>볼린저 <b>${fmtPx(sym, I.bb.dn[i])} ~ ${fmtPx(sym, I.bb.up[i])}</b></span>`);
+    if (ma.length) h += `<div class="cvm">${ma.join('')}</div>`;
+    const tag = (v, hi, lo, hw = '과열', lw = '침체') => v == null ? '' : v >= hi ? `<em class="warn">${hw}</em>` : v <= lo ? `<em class="good">${lw}</em>` : '';
+    const ind = [['rsi', 'RSI(14)', f(I.rsi[i], 0) + tag(I.rsi[i], 70, 30)], ['cci', 'CCI(14)', f(I.cci[i], 0) + tag(I.cci[i], 100, -100)], ['macd', 'MACD', f(I.macd.line[i], 2) + (I.macd.hist[i] == null ? '' : `<em class="${I.macd.hist[i] >= 0 ? 'pos' : 'neg'}">${I.macd.hist[i] >= 0 ? '신호선 위' : '신호선 아래'}</em>`)], ['tsi', 'TSI', f(I.tsi.line[i], 1) + (I.tsi.line[i] == null || I.tsi.sig[i] == null ? '' : `<em class="${I.tsi.line[i] >= I.tsi.sig[i] ? 'pos' : 'neg'}">${I.tsi.line[i] >= I.tsi.sig[i] ? '신호선 위' : '신호선 아래'}</em>`)], ['mfi', 'MFI(14)', f(I.mfi[i], 0) + tag(I.mfi[i], 80, 20)]].filter(x => x[2] !== '–');
+    if (SUB === 'rs') { const q = rsLine(sym, b, g().s0, g().end); if (q && q.v[i] != null) ind.unshift(['rs', q.n, f(q.v[i], 1)]); }
+    h += `<div class="cvi2">${ind.map(([id, n, v]) => `<div class="cvc${SUB === id ? ' on' : ''}"><span>${n}</span><b>${v}</b></div>`).join('')}</div>`;
+    $('#cvInfo').innerHTML = h; paintChart();
   };
   const tap = p => {
     const G = g(), i = G.idx(p.x); if (!DRAW) return cross(p);
@@ -794,7 +807,7 @@ function paintChart() {
   if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; cv._geo.sub = { top: pt + ph + 8, hh: vh - 8, mn: 0, mx, f: qty }; g.fillStyle = mut; g.fillText(qty(mx), W - pr + 4, pt + ph + 17); g.fillText('0', W - pr + 4, pt + ph + vh + 1);
     const at = CROSS && CROSS.sym === sym ? cv._geo.idx(CROSS.x) : end; words('거래량 ' + qty(b.v[at]), pl + 2, pt + ph + 12, at === end ? mut : ink, 'left'); }
   else if (sub) {   // 보조지표 칸: 선 1~2개, 기준선, 막대(MACD)
-    const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(20)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, rs: (q => ({ a: [q ? q.v : []], lv: [100], n: q ? q.n : '상대강도(기준 지수 자료 없음)' }))(sub === 'rs' ? rsLine(sym, b, s0, end) : null) }[sub];
+    const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(14)' }, tsi: { a: [I.tsi.line, I.tsi.sig], lv: [0], n: 'TSI(25,13,13)' }, mfi: { a: [I.mfi], lv: [20, 80], lo: 0, hi: 100, n: 'MFI(14)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, rs: (q => ({ a: [q ? q.v : []], lv: [100], n: q ? q.n : '상대강도(기준 지수 자료 없음)' }))(sub === 'rs' ? rsLine(sym, b, s0, end) : null) }[sub];
     let mn = spec.lo, mx = spec.hi; if (mn == null) { mn = Math.min(...spec.lv); mx = Math.max(...spec.lv); for (let i = s0; i <= end; i++) for (const a of spec.a.concat(spec.bar ? [spec.bar] : [])) if (a[i] != null) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); } if (mn === mx) mx = mn + 1; }
     const Z = v => top + (1 - (v - mn) / (mx - mn)) * hh; cv._geo.sub = { top, hh, mn, mx, f: v => Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(sub === 'macd' ? 2 : 1) }; g.strokeStyle = col('--line'); g.lineWidth = 1; seg(pl, top - 3, W - pr, top - 3);
     { const f = cv._geo.sub.f, lab = (v, y) => { if (!spec.lv.some(l => Math.abs(Z(l) - y) < 9)) { g.fillStyle = mut; g.fillText(f(v), W - pr + 4, y + 4); } }; lab(mx, top + 5); lab(mn, top + hh - 2); }
