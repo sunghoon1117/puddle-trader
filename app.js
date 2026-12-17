@@ -695,13 +695,13 @@ function drawChart(sym, b, A, ev) {
     const cell = (l, v, c = '') => `<div class="cvc"><span>${l}</span><b${c ? ` class="${c}"` : ''}>${v}</b></div>`, f = (v, d = 1) => v == null || !isFinite(v) ? '–' : v.toFixed(d);
     let h = `<div class="cvh"><b>${esc(String(b.d[i]))}</b>${ch == null ? '' : `<span class="chg ${cls(ch)}">${F.pct(ch)}</span>`}${k ? `<span class="pill good">${k}차 신호일</span>` : ''}${pos ? `<span class="cvpos">누른 위치 <b>${esc(pos)}</b></span>` : ''}</div>`;
     if (b.line) h += `<div class="cvg">${cell('종가', fmtPx(sym, b.c[i]))}</div>`;
-    else h += `<div class="cvg">${cell('시가', fmtPx(sym, b.o[i]))}${cell('고가', fmtPx(sym, b.h[i]))}${cell('저가', fmtPx(sym, b.l[i]))}${cell('종가', fmtPx(sym, b.c[i]), up ? 'pos' : 'neg')}${b.v[i] ? cell('거래량', qty(b.v[i])) : ''}</div>`;
+    else h += `<div class="cvg">${cell('시가', fmtPx(sym, b.o[i]))}${cell('고가', fmtPx(sym, b.h[i]))}${cell('저가', fmtPx(sym, b.l[i]))}${cell('종가', fmtPx(sym, b.c[i]), up ? 'pos' : 'neg')}</div>`;
     const ma = TA.MAS.filter(p => LAY['ma' + p] && I.ma[p][i] != null).map(p => `<span class="cvk"><i style="background:${MA_COL[p]}"></i>${p}일 <b>${fmtPx(sym, I.ma[p][i])}</b> <em class="${cls(b.c[i] / I.ma[p][i] - 1)}">${F.pct(b.c[i] / I.ma[p][i] - 1)}</em></span>`);
-    if (LAY.bb && I.bb.up[i] != null) ma.push(`<span class="cvk"><i style="background:${BBLINE}"></i>볼린저 <b>${fmtPx(sym, I.bb.dn[i])} ~ ${fmtPx(sym, I.bb.up[i])}</b></span>`);
+    if (LAY.bb && I.bb.up[i] != null) ma.push(`<span class="cvk bb"><i style="background:${BBLINE}"></i>볼린저 <b>${fmtPx(sym, I.bb.dn[i])} ~ ${fmtPx(sym, I.bb.up[i])}</b></span>`);
     if (ma.length) h += `<div class="cvm">${ma.join('')}</div>`;
     const tag = (v, hi, lo, hw = '과열', lw = '침체') => v == null ? '' : v >= hi ? `<em class="warn">${hw}</em>` : v <= lo ? `<em class="good">${lw}</em>` : '';
-    const ind = [['rsi', 'RSI(14)', f(I.rsi[i], 0) + tag(I.rsi[i], 70, 30)], ['cci', 'CCI(14)', f(I.cci[i], 0) + tag(I.cci[i], 100, -100)], ['macd', 'MACD', f(I.macd.line[i], 2) + (I.macd.hist[i] == null ? '' : `<em class="${I.macd.hist[i] >= 0 ? 'pos' : 'neg'}">${I.macd.hist[i] >= 0 ? '신호선 위' : '신호선 아래'}</em>`)]].filter(x => x[2] !== '–');
-    if (SUB === 'rs') { const q = rsLine(sym, b, g().s0, g().end); if (q && q.v[i] != null) ind.unshift(['rs', q.n, f(q.v[i], 1)]); }
+    const ind = [...(b.v[i] ? [['vol', '거래량', qty(b.v[i])]] : []), ['rsi', 'RSI(14)', f(I.rsi[i], 0) + tag(I.rsi[i], 70, 30)], ['cci', 'CCI(14)', f(I.cci[i], 0) + tag(I.cci[i], 100, -100)], ['macd', 'MACD', f(I.macd.line[i], 2) + (I.macd.hist[i] == null ? '' : `<em class="${I.macd.hist[i] >= 0 ? 'pos' : 'neg'}">${I.macd.hist[i] >= 0 ? '신호선 위' : '신호선 아래'}</em>`)]].filter(x => x[2] !== '–');
+    if (SUB === 'rs') { const q = rsLine(sym, b, g().s0, g().end); if (q && q.v[i] != null) ind.push(['rs', q.n, f(q.v[i], 1)]); }
     h += `<div class="cvi2">${ind.map(([id, n, v]) => `<div class="cvc${SUB === id ? ' on' : ''}"><span>${n}</span><b>${v}</b></div>`).join('')}</div>`;
     $('#cvInfo').innerHTML = h; paintChart();
   };
