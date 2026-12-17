@@ -513,7 +513,7 @@ function vStock() {
   const q1 = dayChg(w.sym, lv.price);
   h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
   <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div></div>
-  ${daySummary(w)}
+  ${daySummary(w, bars, ta)}
   ${signalCard(w.sym, sm)}
   ${newsCard(w)}
   ${ddCard(w.sym)}
@@ -671,12 +671,12 @@ function overlayText(sym, I, i) {
   return out.length ? ' · ' + out.join(' · ') : '';
 }
 let CROSS = null;   // 차트를 길게 누른(마우스는 올린) 위치 — 그 지점의 가격과 날짜를 표시
-function paintCross(g, { sym, b, col, W, H, pl, pr, pt, ph, X, inv, idx }) {
+function paintCross(g, { sym, b, col, W, H, pl, pr, pt, ph, X, inv, idx, cv_sub }) {
   if (!CROSS || CROSS.sym !== sym) return;
-  const i = idx(CROSS.x), x = X(i), inPx = CROSS.y <= pt + ph, y = clamp(CROSS.y, pt, pt + ph), ink = col('--ink'), card = col('--card');
-  g.save(); g.strokeStyle = ink; g.lineWidth = 1; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, pt); g.lineTo(x, H - 16); if (inPx) { g.moveTo(pl, y); g.lineTo(W - pr, y); } g.stroke(); g.setLineDash([]);
+  const i = idx(CROSS.x), x = X(i), sb = cv_sub(), inSub = sb && CROSS.y >= sb.top - 4 && CROSS.y <= sb.top + sb.hh + 4, inPx = CROSS.y <= pt + ph, y = inSub ? clamp(CROSS.y, sb.top, sb.top + sb.hh) : clamp(CROSS.y, pt, pt + ph), ink = col('--ink'), card = col('--card');
+  g.save(); g.strokeStyle = ink; g.lineWidth = 1; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, pt); g.lineTo(x, H - 16); if (inPx || inSub) { g.moveTo(pl, y); g.lineTo(W - pr, y); } g.stroke(); g.setLineDash([]);
   g.font = 'bold 12px ' + CFONT.replace(/^.*?px /, ''); g.textAlign = 'left';
-  if (inPx) { const v = inv(y), s = isKR(sym) ? Math.round(v).toLocaleString('en-US') : v.toFixed(2); g.fillStyle = ink; g.fillRect(W - pr, y - 10, pr, 20); g.fillStyle = card; g.fillText(s, W - pr + 3, y + 4.5); }
+  if (inPx || inSub) { const v = inSub ? sb.mn + (1 - (y - sb.top) / sb.hh) * (sb.mx - sb.mn) : inv(y), s = inSub ? sb.f(v) : isKR(sym) ? Math.round(v).toLocaleString('en-US') : v.toFixed(2); g.fillStyle = ink; g.fillRect(W - pr, y - 10, pr, 20); g.fillStyle = card; g.fillText(s, W - pr + 3, y + 4.5); }
   const d = b.d[i], w = g.measureText(d).width + 10, dx = clamp(x - w / 2, pl, W - pr - w); g.fillStyle = ink; g.fillRect(dx, H - 16, w, 16); g.fillStyle = card; g.fillText(d, dx + 5, H - 4); g.restore();
 }
 function drawChart(sym, b, A, ev) {
@@ -684,7 +684,7 @@ function drawChart(sym, b, A, ev) {
   const at = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }, g = () => cv._geo;
   let drag = null, press = 0;
   const unpress = () => { clearTimeout(press); press = 0; };
-  const cross = p => { CROSS = { sym, x: p.x, y: p.y }; const G = g(); showBar(G.idx(p.x)); if (p.y <= G.pt + G.ph) $('#cvInfo').textContent += ` · 누른 위치 ${fmtPx(sym, G.inv(clamp(p.y, G.pt, G.pt + G.ph)))}`; };
+  const cross = p => { CROSS = { sym, x: p.x, y: p.y }; const G = g(); showBar(G.idx(p.x)); if (p.y <= G.pt + G.ph) $('#cvInfo').textContent += ` · 누른 위치 ${fmtPx(sym, G.inv(clamp(p.y, G.pt, G.pt + G.ph)))}`; else if (G.sub && p.y >= G.sub.top - 4 && p.y <= G.sub.top + G.sub.hh + 4) $('#cvInfo').textContent += ` · 누른 위치 ${G.sub.f(G.sub.mn + (1 - (clamp(p.y, G.sub.top, G.sub.top + G.sub.hh) - G.sub.top) / G.sub.hh) * (G.sub.mx - G.sub.mn))}`; };
   cv.addEventListener('touchmove', e => { if (drag && drag.cross) e.preventDefault(); }, { passive: false });   // 값을 보는 중에는 화면이 밀리지 않게
   cv.addEventListener('contextmenu', e => e.preventDefault());
   const showBar = i => {
@@ -791,11 +791,13 @@ function paintChart() {
   if (PEND) { const i = idxOf(PEND.d); if (i != null) { g.strokeStyle = ink; g.lineWidth = 2; dot(X(i), Y(PEND.p), 6); g.stroke(); } }
   if (LAY.sig && !far) { const colk = { 1: '#60a5fa', 2: '#34d399', 3: '#f59e0b' }; for (const [i, k] of sig) { const x = X(i), y = Math.min(pt + ph - 9, Y(b.l[i]) + 5); g.fillStyle = colk[k]; g.strokeStyle = ink; g.lineWidth = .6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y + 8); g.lineTo(x + 5, y + 8); g.closePath(); g.fill(); g.stroke(); } }
   g.restore();
-  if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; const at = CROSS && CROSS.sym === sym ? cv._geo.idx(CROSS.x) : end; words('거래량 ' + qty(b.v[at]), pl + 2, pt + ph + 12, at === end ? mut : ink, 'left'); }
+  if (sub === 'vol') { const mx = maxOf(b.v.slice(s0, end + 1)) || 1, bw = Math.max(1, Math.min(14, slot * .68)); g.globalAlpha = .5; for (let i = s0; i <= end; i++) { const hh = b.v[i] / mx * (vh - 8); g.fillStyle = b.c[i] >= b.o[i] ? good : bad; g.fillRect(X(i) - bw / 2, pt + ph + vh - hh, bw, hh); } g.globalAlpha = 1; cv._geo.sub = { top: pt + ph + 8, hh: vh - 8, mn: 0, mx, f: qty }; g.fillStyle = mut; g.fillText(qty(mx), W - pr + 4, pt + ph + 17); g.fillText('0', W - pr + 4, pt + ph + vh + 1);
+    const at = CROSS && CROSS.sym === sym ? cv._geo.idx(CROSS.x) : end; words('거래량 ' + qty(b.v[at]), pl + 2, pt + ph + 12, at === end ? mut : ink, 'left'); }
   else if (sub) {   // 보조지표 칸: 선 1~2개, 기준선, 막대(MACD)
     const top = pt + ph + 6, hh = vh - 8, spec = { rsi: { a: [I.rsi], lv: [30, 70], lo: 0, hi: 100, n: 'RSI(14)' }, cci: { a: [I.cci], lv: [-100, 100], n: 'CCI(20)' }, macd: { a: [I.macd.line, I.macd.sig], lv: [0], bar: I.macd.hist, n: 'MACD(12,26,9)' }, rs: (q => ({ a: [q ? q.v : []], lv: [100], n: q ? q.n : '상대강도(기준 지수 자료 없음)' }))(sub === 'rs' ? rsLine(sym, b, s0, end) : null) }[sub];
     let mn = spec.lo, mx = spec.hi; if (mn == null) { mn = Math.min(...spec.lv); mx = Math.max(...spec.lv); for (let i = s0; i <= end; i++) for (const a of spec.a.concat(spec.bar ? [spec.bar] : [])) if (a[i] != null) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); } if (mn === mx) mx = mn + 1; }
-    const Z = v => top + (1 - (v - mn) / (mx - mn)) * hh; g.strokeStyle = col('--line'); g.lineWidth = 1; seg(pl, top - 3, W - pr, top - 3);
+    const Z = v => top + (1 - (v - mn) / (mx - mn)) * hh; cv._geo.sub = { top, hh, mn, mx, f: v => Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(sub === 'macd' ? 2 : 1) }; g.strokeStyle = col('--line'); g.lineWidth = 1; seg(pl, top - 3, W - pr, top - 3);
+    { const f = cv._geo.sub.f, lab = (v, y) => { if (!spec.lv.some(l => Math.abs(Z(l) - y) < 9)) { g.fillStyle = mut; g.fillText(f(v), W - pr + 4, y + 4); } }; lab(mx, top + 5); lab(mn, top + hh - 2); }
     for (const v of spec.lv) { g.strokeStyle = mut; g.globalAlpha = .6; seg(pl, Z(v), W - pr, Z(v), [3, 3]); g.globalAlpha = 1; g.fillStyle = mut; g.fillText(String(v), W - pr + 4, Z(v) + 4); }
     if (spec.bar) { const bw = Math.max(1, Math.min(14, slot * .6)); g.globalAlpha = .45; for (let i = s0; i <= end; i++) { const v = spec.bar[i]; if (v == null) continue; g.fillStyle = v >= 0 ? good : bad; g.fillRect(X(i) - bw / 2, Math.min(Z(v), Z(0)), bw, Math.max(1, Math.abs(Z(v) - Z(0)))); } g.globalAlpha = 1; }
     spec.a.forEach((a, k) => { g.strokeStyle = k ? '#d97706' : col('--info'); g.lineWidth = 1.4; g.beginPath(); let on = false; for (let i = s0; i <= end; i++) { if (a[i] == null) { on = false; continue; } on ? g.lineTo(X(i), Z(a[i])) : (g.moveTo(X(i), Z(a[i])), on = true); } g.stroke(); });
@@ -809,14 +811,14 @@ function paintChart() {
     if (!out) { g.strokeStyle = color; g.lineWidth = 1.3; seg(pl, raw, W - pr, raw, [6, 3]); } g.fillStyle = color; g.beginPath(); g.moveTo(W - pr - 6, y); g.lineTo(W - pr + 1, y - 10); g.lineTo(W, y - 10); g.lineTo(W, y + 10); g.lineTo(W - pr + 1, y + 10); g.closePath(); g.fill();
     g.fillStyle = col('--card'); g.font = 'bold 12px ' + CFONT.replace(/^.*?px /, ''); g.fillText(out + exact(v), W - pr + 3, y + 4.5); g.font = CFONT; taken.push(y - 4, y + 4); return y; };
   const y1 = nowTag(cur, curCol);   // 현재가를 먼저 놓고, 다른 가격표는 겹치지 않게 밀어 놓는다
-  if (xt) { const y2 = nowTag(xt.p, col('--warn'), y1); words(xt.s === 'pre' ? '프리장' : '애프터', W - pr - 10, y2 + (y2 > y1 ? 13 : -6), col('--warn'), 'right'); }
+  if (xt) { const y2 = nowTag(xt.p, col('--warn'), y1); words(xt.s === 'pre' ? '프리장' : xt.s === 'night' ? '야간' : '애프터', W - pr - 10, y2 + (y2 > y1 ? 13 : -6), col('--warn'), 'right'); }
   if (latest) { g.fillStyle = curCol; g.strokeStyle = col('--card'); g.lineWidth = 2; dot(X(n - 1), Y(cur), 4.5); g.fill(); g.stroke(); }
   else tag(b.c[end], mut);
   for (const q of (S.draws || {})[sym] || []) if (q.t === 'h' && Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, ink);
   if (near && LAY.sr) for (const q of A.levels.sup.concat(A.levels.res).sort((x, y) => Math.abs(x.p - b.c[end]) - Math.abs(y.p - b.c[end]))) if (Y(q.p) >= pt && Y(q.p) <= pt + ph) tag(q.p, SRLINE);
   g.fillStyle = mut; g.fillText(b.d[s0], pl, H - 4); g.textAlign = 'right'; g.fillText(b.d[end], W - pr, H - 4); g.textAlign = 'center'; g.fillText(b.d[s0 + (take >> 1)].slice(5), X(s0 + (take >> 1)), H - 4); g.textAlign = 'left';
   if (hover != null && hover >= s0 && hover <= end) { g.strokeStyle = mut; g.lineWidth = 1; seg(X(hover), pt, X(hover), pt + ph + vh, [3, 3]); seg(pl, Y(b.c[hover]), W - pr, Y(b.c[hover]), [3, 3]); }
-  paintCross(g, { sym, b, col, W, H, pl, pr, pt, ph, X, inv, idx: cv._geo.idx });
+  paintCross(g, { sym, b, col, W, H, pl, pr, pt, ph, X, inv, idx: cv._geo.idx, cv_sub: () => cv._geo.sub });
 }
 
 /* ───────── 검증 ───────── */

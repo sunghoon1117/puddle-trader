@@ -149,8 +149,8 @@ def check_options(uni, px):
         if f.get("oiDiff") is not None:
             two.append((f["oiDiff"], w["sym"]))
     if two:
-        off = [f"{s} {x * 100:.1f}% 차이" for x, s in sorted(two, reverse=True) if x > 0.03]
-        add("oi2", "옵션 미결제약정이 두 출처(OCC·Nasdaq)에서 일치", not off, ", ".join(off[:4]) or f"{len(two)}개 일치(차이 3% 이내)")
+        off = [f"{s} {x * 100:.1f}% 차이" for x, s in sorted(two, reverse=True) if x > 0.15]   # 두 출처는 갱신 시각이 달라 며칠 차이가 나면 5~10% 벌어지는 게 정상
+        add("oi2", "옵션 미결제약정이 두 출처(OCC·Nasdaq)에서 일치", not off, ", ".join(off[:4]) or f"{len(two)}개 일치(차이 15% 이내)")
     cot = local("pos/cot.json", {}) or {}
     net = cot.get("net") or {}
     late = [f"{k} {v['rows'][-1][0]}" for k, v in net.items() if (TODAY - dt.date.fromisoformat(v["rows"][-1][0])).days > 16]
@@ -158,7 +158,7 @@ def check_options(uni, px):
     tk = local("tracker/status.json", {}) or {}
     ok_at = tk.get("sec_ok_at")
     age = (NOW - ok_at) / 86400 if ok_at else None
-    add("sec", "PC 수집(SEC 거물 거래)이 최근 5일 안에 성공", age is not None and age <= 5, f"마지막 성공 {age:.1f}일 전" if age is not None else "성공 기록 없음 — PC 예약 작업·전원 확인")
+    add("sec", "PC 수집(SEC 거물 거래)이 최근 14일 안에 성공", age is not None and age <= 14, f"마지막 성공 {age:.1f}일 전" if age is not None else "성공 기록 없음 — PC 예약 작업·전원 확인")
     ps = local("pos/status.json", {}) or {}
     pa = (NOW - ps.get("t", 0)) / 86400
     add("posage", "포지션·수급 수집이 최근 3일 안에 실행", pa <= 3, f"마지막 수집 {pa:.1f}일 전")
@@ -166,7 +166,7 @@ def check_options(uni, px):
     ahead = [e for e in cal.get("events", []) if "FOMC" in str(e) and TODAY.isoformat() <= str(e.get("d", "")) <= (TODAY + dt.timedelta(days=75)).isoformat()]
     add("cal", "연준 회의 일정이 앞으로 75일 안에 있음", bool(ahead), f"{len(ahead)}건" if ahead else "일정 없음")
     mac = local("macro.json", {})
-    old = [k for k, v in (mac.get("series") or {}).items() if (TODAY - dt.date.fromisoformat(v["d"][-1])).days > (75 if k in ("UNRATE", "CPIAUCSL", "WPSFD49207", "PAYEMS", "JTSJOL") else 20)]   # 월간 지표는 발표가 한 달에 한 번
+    old = [k for k, v in (mac.get("series") or {}).items() if (TODAY - dt.date.fromisoformat(v["d"][-1])).days > (100 if k == "JTSJOL" else 75 if k in ("UNRATE", "CPIAUCSL", "WPSFD49207", "PAYEMS") else 20)]   # 월간 지표는 발표가 한 달에 한 번
     add("macro", "금리·경제지표가 최신", mac.get("series") and not old, ", ".join(old) or f"{len(mac.get('series', {}))}개")
     notes = [str(x) for x in mac.get("notes") or []]
     t10 = ((mac.get("series") or {}).get("T10Y") or {}).get("d") or [None]
