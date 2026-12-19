@@ -369,3 +369,7 @@ button,summary,.chip,.act{touch-action:manipulation}
 html,body{overscroll-behavior-x:none}
 
 .allrow .ant{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}.allrow .ap>b{font-size:1rem}.allrow .ap>.small{color:var(--mut)}
+
+.moreb{display:grid;gap:10px;margin-top:12px}.moreb>.card{background:var(--soft);box-shadow:none}.moreg>summary .small{display:block;margin-top:2px;font-weight:400}
+.mk3s{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}@media (min-width:1080px){.mk3s{-webkit-mask-image:none;mask-image:none}}
+.mk3hint::after{content:' ▸'}

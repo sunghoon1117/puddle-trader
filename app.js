@@ -526,6 +526,16 @@ function allView() {
   }).join('');
   return h + `<p class="small muted" style="margin:10px 0 0">종목을 누르면 상세로 이동합니다. 좌우로 밀어도 다음 종목으로 넘어갑니다.</p></div>`;
 }
+// 자주 안 보는 참고 카드(옵션·공매도·기관·내부자)는 「더 보기」 하나로 묶어 종목 화면을 짧게 한다
+const MORE_KEYS = ['만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '내부자·기관'];
+function groupMore(el) {
+  const sm = c => (c.querySelector(':scope > summary') || {}).textContent || '', cs = [...el.children].filter(c => c.matches('details.card') && MORE_KEYS.some(k => sm(c).trim().startsWith(k)));
+  if (cs.length < 2) return;
+  const d = document.createElement('details'); d.className = 'card fold moreg'; const s = document.createElement('summary'), b = document.createElement('div'); b.className = 'moreb';
+  const nm = { '만기별 예상 범위': '예상 범위', '옵션 포지션': '옵션', '공매도·기관': '공매도·기관', '투자자별 순매매': '투자자별', '포지션·수급': '수급', '내부자·기관': '내부자' };
+  s.innerHTML = `더 보기 <span class="muted small">${cs.map(c => esc(nm[MORE_KEYS.find(k => sm(c).trim().startsWith(k))])).join(' · ')}</span>`;
+  d.append(s, b); cs[0].before(d); cs.forEach(c => b.appendChild(c));
+}
 function vStock() {
   if (!curSym || (curSym !== ALL && !S.watch.find(w => w.sym === curSym))) curSym = ALL; const w = S.watch.find(x => x.sym === curSym), L = S.settings.lens, el = $('#v-stock');
   if (watchEdit && S.watch.length) { el.innerHTML = watchEditor(); return; }
@@ -559,6 +569,7 @@ function vStock() {
   el.innerHTML = h;
   reorderCards(el, ['차트 · 기술적 분석', '차트 분석 요약', '내 가격대 기록', '신호 근거', '주요 뉴스', '고점 대비 하락', '실적 발표', '만기별 예상 범위', '옵션 포지션', '공매도·기관', '투자자별 순매매', '포지션·수급', '투자지표', '가격 알림', '내부자·기관', '종목 설정']);
   foldCards(el);
+  groupMore(el);
   splitCols(el);
   drawChart(w.sym, bars, ta, ev.map(e => ({ d: Fx.d[e.i + 1], k: e.k })));
 }
@@ -1038,7 +1049,7 @@ function vMarket() {
   const mt = mktTable(), pick = ss => mt.filter(r => ss.includes(r[1])).map(mrow).join('');
   const panel = (title, body) => `<section class="mk3"><h3>${title}</h3><div class="tw"><table><thead><tr><th>지표</th><th class="n">현재</th><th class="n">1일</th><th class="n">1개월</th><th class="n">3개월</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
   let h = `<div class="card full"><h2>핵심 지표 <span class="muted small">눌러서 추이 · Yahoo(지연 가능)·공식 자료</span></h2><div class="tiles">${tiles}</div><p class="small muted mk3hint">좌우로 넘겨 보세요 · 주가·변동성 / 금리·채권 / 원자재·경제</p><div class="mk3s">${panel('주가·변동성', pick(['^KS11', '^KQ11', 'SPY', 'QQQ', 'IWM', '^SOX', '^VIX']))}${panel('금리·채권', pick(['^TNX', '^FVX']) + macroRows(['T2Y', 'T3M', 'DFII10', 'BAMLH0A0HYM2']))}${panel('원자재·경제', pick(['CL=F', 'GC=F', 'HG=F']) + macroRows(['NFCI', 'ICSA', 'UNRATE']) + '')}</div></div>`;
-  h += futLine() + newsMarketCard() + ctaCard() + calCard();
+  h += newsMarketCard() + ctaCard() + calCard();
   el.innerHTML = h; foldCards(el);
 }
 

@@ -48,7 +48,7 @@ def treasury(years):
 
 def fred(sid, lag):
     last = None
-    for i in range(2):
+    for i in range(3):
         try:
             txt = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={(dt.date.today() - dt.timedelta(days=1100)).isoformat()}", 70)
             rows = list(csv.reader(io.StringIO(txt)))[1:]
@@ -56,7 +56,7 @@ def fred(sid, lag):
             if len(d) > 5:
                 return {"d": d, "v": v, "lag": lag}
         except Exception as e:
-            last = e; time.sleep(3)
+            last = e; time.sleep(4 * (i + 1) ** 2)   # 4초·16초 간격으로 정중하게 재시도(접근 제한을 우회하지 않는다)
     raise last or RuntimeError("no data")
 
 
@@ -79,7 +79,11 @@ def main():
                 d, v = series[sid]["d"], series[sid]["v"]; k = [i for i in range(len(d)) if i == 0 or v[i] != v[i - 1]]
                 series[sid]["d"], series[sid]["v"] = [d[i] for i in k] + [d[-1]], [v[i] for i in k] + [v[-1]]
         except Exception as e:
-            notes.append(f"FRED {sid} 실패: {str(e)[:40]}")
+            old = series.get(sid)
+            if old and (dt.date.today() - dt.date.fromisoformat(old["d"][-1])).days <= 7 + lag * 31:   # 이전 값이 아직 새로우면 일시 실패로 보고 값을 유지(알림 기록은 남기지 않음)
+                print(f"FRED {sid} 일시 실패, 이전 값 유지: {str(e)[:40]}")
+            else:
+                notes.append(f"FRED {sid} 실패: {str(e)[:40]}")
     json.dump({"updated": int(time.time()), "series": series, "notes": notes}, open(OUT, "w", encoding="utf8"), separators=(",", ":"), ensure_ascii=False)
     print("거시:", {k: (v["d"][-1], v["v"][-1]) for k, v in series.items()}, notes)
 
