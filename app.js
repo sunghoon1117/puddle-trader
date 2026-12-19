@@ -499,10 +499,27 @@ WIDE.addEventListener?.('change', () => softRender());
 function keepOpen() { document.querySelectorAll('.view.on details').forEach(d => { if (OPENED.has(foldKey(d))) d.open = true; }); }
 document.addEventListener('toggle', e => { const d = e.target; if (d.tagName !== 'DETAILS' || !d.isConnected) return; d.open ? OPENED.add(foldKey(d)) : OPENED.delete(foldKey(d)); }, true);
 const extChip = sym => { const x = extNow(sym); return x ? `<span class="q-ext small">${extName(x)} <b>${fmtPx(sym, x.p)}</b> <span class="${cls(x.chg)}">${F.pct(x.chg)}</span></span>` : ''; };
+const ALL = '__all'; let ALL_SORT = 'order';
+const scrollChip = el => { const c = el.querySelector('.chips [aria-pressed="true"]'); if (c) c.scrollIntoView({ inline: 'center', block: 'nearest' }); };
+// 종목 탭 맨 앞 「전체」: 관심종목 전체의 현재가·등락·추이를 한 화면에
+function allView() {
+  const rows = S.watch.map((w, i) => { const lv = LIVE[w.sym], a = PX[w.sym], p = lv ? planFor(w.sym, S.settings.lens) : null, d1 = lv ? dayChg(w.sym, lv.price) : null, n = a ? a.c.length : 0, r = k => n > k ? a.c[n - 1] / a.c[n - 1 - k] - 1 : null; return { w, lv, p, d1, d5: r(5), d21: r(21), a, i }; });
+  const sorted = rows.slice(); if (ALL_SORT === 'chg') sorted.sort((x, y) => (y.d1 ?? -9) - (x.d1 ?? -9));
+  const up = rows.filter(x => x.d1 > 0).length, dn = rows.filter(x => x.d1 < 0).length, sig = rows.filter(x => x.p && x.p.kind === 'buy').length;
+  let h = `<div class="card"><h2>관심종목 전체 <span class="muted small">${rows.length}개 · 오름 ${up} · 내림 ${dn}${sig ? ` · 신규 매수 신호 ${sig}` : ''}</span></h2><div class="chips seg2" style="margin-bottom:6px"><button class="chip" data-allsort="order" aria-pressed="${ALL_SORT === 'order'}">내 순서</button><button class="chip" data-allsort="chg" aria-pressed="${ALL_SORT === 'chg'}">등락률순</button></div>`;
+  if (!rows.length) return h + '<div class="empty">종목을 추가하세요.</div></div>';
+  h += `<div class="allh small muted"><span>종목</span><span>추이(3개월)</span><span>현재가·전일</span></div>` + sorted.map(({ w, lv, p, d1, d5, d21, a }) => {
+    if (!lv) return `<button class="allrow" data-sym="${esc(w.sym)}"><span class="an"><b>${esc(dispName(w))}</b><span class="small muted">시세 없음</span></span></button>`;
+    const x = extNow(w.sym), cl = a ? a.c.slice(-63) : [], upc = cl.length > 1 && cl.at(-1) >= cl[0], pc = v => v == null ? '–' : F.pct(v);
+    return `<button class="allrow" data-sym="${esc(w.sym)}"><span class="an"><b>${esc(dispName(w))}</b><span class="small">${w.lev > 1 ? pill(w.lev + '배', 'warn') + ' ' : ''}${p ? actPill(lv.lens[S.settings.lens], p) : ''}</span></span><span class="asp">${wkSpark(cl, upc)}</span><span class="ap"><b>${fmtPx(w.sym, lv.price)}</b><span class="small ${cls(d1)}">${d1 == null ? '–' : F.pct(d1)}</span></span><span class="am small muted"><span>5일 <b class="${cls(d5)}">${pc(d5)}</b></span><span>1개월 <b class="${cls(d21)}">${pc(d21)}</b></span>${x ? `<span>${extName(x)} <b class="${cls(x.chg)}">${fmtPx(w.sym, x.p)}</b></span>` : ''}</span></button>`;
+  }).join('');
+  return h + `<p class="small muted" style="margin:10px 0 0">종목을 누르면 상세로 이동합니다. 좌우로 밀어도 다음 종목으로 넘어갑니다.</p></div>`;
+}
 function vStock() {
-  if (!curSym || !S.watch.find(w => w.sym === curSym)) curSym = S.watch[0]?.sym; const w = S.watch.find(x => x.sym === curSym), L = S.settings.lens, el = $('#v-stock');
-  if (watchEdit && w) { el.innerHTML = watchEditor(); return; }
-  let h = `<div class="chips" style="margin-bottom:10px">${S.watch.map(x => `<button class="chip" data-sym="${esc(x.sym)}" data-drag="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button>`).join('')}<button class="chip" id="addSym">＋ 추가</button><button class="chip" id="editWatch">순서·삭제</button></div>`;
+  if (!curSym || (curSym !== ALL && !S.watch.find(w => w.sym === curSym))) curSym = ALL; const w = S.watch.find(x => x.sym === curSym), L = S.settings.lens, el = $('#v-stock');
+  if (watchEdit && S.watch.length) { el.innerHTML = watchEditor(); return; }
+  let h = `<div class="chips" style="margin-bottom:10px"><button class="chip" data-sym="${ALL}" aria-pressed="${curSym === ALL}">전체</button>${S.watch.map(x => `<button class="chip" data-sym="${esc(x.sym)}" data-drag="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button>`).join('')}<button class="chip" id="addSym">＋ 추가</button><button class="chip" id="editWatch">순서·삭제</button></div>`;
+  if (curSym === ALL) { el.innerHTML = h + allView(); scrollChip(el); return; }
   if (!w) { el.innerHTML = h + '<div class="empty">종목을 추가하세요.</div>'; return; }
   const lv = LIVE[w.sym], ent = FEAT[w.sym];
   if (!lv) { el.innerHTML = h + `<div class="card"><h2>${esc(w.sym)} 시세 없음</h2><p class="muted">아직 데이터를 받지 못했습니다(신규 종목은 전체 이력 수집에 몇 초 걸립니다).</p><div class="row"><button class="btn pri" id="fetchOne">이 종목 시세 받기</button><button class="btn danger" id="delSym">삭제</button></div><label class="f" style="margin-top:12px">CSV 붙여넣기(날짜,종가)<textarea id="csvIn"></textarea></label><button class="btn" id="csvGo" style="margin-top:8px">CSV 적용</button></div>`; return; }
@@ -1284,7 +1301,8 @@ document.addEventListener('click', async e => {
   if (t.dataset.padd) { const [s, nm] = t.dataset.padd.split('|'); return addWatch(s, null, nm); } if (t.dataset.psr) { const x = SR[+t.dataset.psr]; return x && addWatch(x.sym, x.type, x.name); }
   if (t.dataset.v) return go(t.dataset.v);
   if (t.dataset.go) return go('stock', t.dataset.go);
-  if (t.dataset.sym) { curSym = t.dataset.sym; hover = null; return render(); } if (t.dataset.rng) { range = t.dataset.rng; hover = null; VP.take = RANGE_N[range]; VP.back = 0; return render(); } if (t.dataset.lay) { LAY[t.dataset.lay] = !LAY[t.dataset.lay]; return render(); } if (t.dataset.sub) { SUB = t.dataset.sub; return render(); } if (t.dataset.chz) return chartButton('chz', t.dataset.chz); if (t.dataset.draw) return chartButton('draw', t.dataset.draw);
+  if (t.dataset.allsort) { ALL_SORT = t.dataset.allsort; return render(); }
+  if (t.dataset.sym) { curSym = t.dataset.sym; hover = null; render(); window.scrollTo(0, 0); return; } if (t.dataset.rng) { range = t.dataset.rng; hover = null; VP.take = RANGE_N[range]; VP.back = 0; return render(); } if (t.dataset.lay) { LAY[t.dataset.lay] = !LAY[t.dataset.lay]; return render(); } if (t.dataset.sub) { SUB = t.dataset.sub; return render(); } if (t.dataset.chz) return chartButton('chz', t.dataset.chz); if (t.dataset.draw) return chartButton('draw', t.dataset.draw);
   if ('close' in t.dataset) return closeModal(); if (t.dataset.edith) return holdForm(t.dataset.edith);
   if (t.id === 'fresh' || t.id === 'btnSet') { go('set'); return; }
   if (t.dataset.delsym) return removeWatch(t.dataset.delsym);
@@ -1340,6 +1358,18 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickN = 0; tick(); checkUpdate(); extTick(true); } });
 window.addEventListener('online', () => refresh(false)); window.addEventListener('focus', () => { if (freshness().k !== 'ok') refreshLight(); });
 // 당겨서 새로고침(모바일)
+// 종목 탭: 좌우로 밀면 이웃 종목(맨 앞은 「전체」)으로 넘어간다. 차트·표·옆으로 스크롤되는 영역에서 시작한 밀기는 무시
+(() => {
+  let sx = 0, sy = 0, st = 0, ok = false;
+  const hs = el => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.tagName === 'CANVAS' || n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.dataset?.drag) return true; if (n.scrollWidth > n.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; } return false; };
+  addEventListener('touchstart', e => { ok = view === 'stock' && !watchEdit && e.touches.length === 1 && !document.querySelector('.modal:not([hidden])') && !hs(e.target); if (ok) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); } }, { passive: true });
+  addEventListener('touchend', e => {
+    if (!ok) return; ok = false; const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * .5 || Date.now() - st > 700) return;
+    const order = [ALL, ...S.watch.map(w => w.sym)], k = order.indexOf(curSym), n = order[k + (dx < 0 ? 1 : -1)]; if (n == null) return;
+    curSym = n; hover = null; render(); window.scrollTo(0, 0);
+  }, { passive: true });
+})();
 (() => { let y0 = null, d = 0; const ptr = $('#ptr'); addEventListener('touchstart', e => { y0 = e.touches.length === 1 && scrollY <= 0 && $('#modal').hidden && !e.target.closest('canvas,input,textarea,select,[data-drag]') ? e.touches[0].clientY : null; d = 0; }, { passive: true }); addEventListener('touchmove', e => { if (y0 != null && e.touches.length > 1) { y0 = null; ptr.classList.remove('on'); } if (y0 == null) return; d = e.touches[0].clientY - y0; ptr.classList.toggle('on', d > 60); ptr.textContent = d > 110 ? '↑ 놓으면 새로고침' : '↓ 당겨서 새로고침'; }, { passive: true }); addEventListener('touchend', () => { if (y0 != null && d > 110) refresh(true); ptr.classList.remove('on'); y0 = null; }); })();
 
 /* ───────── 시작 ───────── */
