@@ -129,7 +129,7 @@ def check_options(uni, px):
         n += 1
         close = dict(zip(px[s]["d"], px[s]["c"])).get(f["asof"])
         t_end = dt.datetime.fromisoformat(f["asof"] + "T21:30:00+00:00").timestamp()   # 장 마감 뒤에 받은 값만 종가와 대조(장중 수집분의 기준가는 그날 종가와 다른 게 정상)
-        if close and (d.get("t") or 0) >= t_end and abs(f["spot"] / close - 1) > 0.015:
+        if close and (f.get("t") or 0) >= t_end and abs(f["spot"] / close - 1) > 0.015:
             bad.append(f"{s} 기준가 {f['spot']}≠종가 {close}")
         if f.get("cover", 0) < 0.8:   # 수집기가 쓰는 기준(usable_flow)과 같게
             bad.append(f"{s} 감마 계산 범위 {f.get('cover', 0) * 100:.0f}%")

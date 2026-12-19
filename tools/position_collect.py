@@ -756,6 +756,7 @@ def main():
         if ch:
             fl = run(f"{s} 거래량·감마", lambda: option_flows(ch, [e["d"] for e in cur.get("opt", {}).get("expiries", [])], rate, oi))
             if usable_flow(fl, cur.get("flow")):
+                fl["t"] = int(time.time())   # 이 호가를 받은 시각(자체 검증이 장 마감 뒤에 받은 값만 종가와 대조하려고)
                 cur["flow"] = fl
                 record_prem(cur, fl)
                 em = run(f"{s} 예상 범위", lambda: expected_move(ch))
