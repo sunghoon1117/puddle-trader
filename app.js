@@ -220,7 +220,7 @@ const usNight = () => { const t = etNow(); return (t.mins >= 1200 && t.wd !== 5 
 const extName = x => x.s === 'night' ? (usNight() ? '야간거래' : '야간 마감') : x.kr ? (x.s === 'pre' ? '프리마켓(NXT)' : krExtHours() ? '애프터마켓(NXT)' : '애프터 마감(NXT)') : x.s === 'pre' ? '프리장' : extHours() && etDay(x.t) === etNow().date ? '애프터장' : '애프터장 마감';
 async function extTick(force) {
   futTick(); if (document.hidden || !S.settings.auto || extBusy) return;
-  if (!force && Date.now() - extAt < (extHours() || krExtHours() || usNight() ? 25e3 : 15 * 6e4)) return;   // 장외 시간에는 약 30초, 그 밖(밤·주말)은 15분마다
+  if (!force && Date.now() - extAt < (extHours() || krExtHours() || usNight() ? 10e3 : 15 * 6e4)) return;   // 장외 시간에는 약 10초, 그 밖(밤·주말)은 15분마다
   const syms = [...new Set([...(view === 'stock' && curSym ? [curSym] : []), ...S.holdings.map(h => h.sym), ...S.watch.map(w => w.sym)])].filter(s => isKR(s) ? !krOpen() : isUS(s) && !marketOpen()).slice(0, 30);
   const bases = []; if (proxyBase()) bases.push(proxyBase()); if (localApi()) bases.push('');
   if (!syms.length || !bases.length) return; extBusy = true; extAt = Date.now();
@@ -500,6 +500,17 @@ function keepOpen() { document.querySelectorAll('.view.on details').forEach(d =>
 document.addEventListener('toggle', e => { const d = e.target; if (d.tagName !== 'DETAILS' || !d.isConnected) return; d.open ? OPENED.add(foldKey(d)) : OPENED.delete(foldKey(d)); }, true);
 const extChip = sym => { const x = extNow(sym); return x ? `<span class="q-ext small">${extName(x)} <b>${fmtPx(sym, x.p)}</b> <span class="${cls(x.chg)}">${F.pct(x.chg)}</span></span>` : ''; };
 const ALL = '__all'; let ALL_SORT = 'order';
+// 당일(정규장) 5분봉 추이: 종목 「전체」 화면을 보는 동안만 받는다(장중 20초, 장 밖 10분)
+const INTRA = {}; let intraAt = 0, intraBusy = false;
+async function intraTick(force) {
+  const b = proxyBase(); if (!b || document.hidden || intraBusy || view !== 'stock' || curSym !== ALL) return;
+  const gap = marketOpen() || krOpen() ? 20e3 : 600e3; if (!force && Date.now() - intraAt < gap) return; intraBusy = true; intraAt = Date.now();
+  try {
+    const j = await jget(`${b}/api/intra?s=${encodeURIComponent(watchSyms().slice(0, 30).join(','))}`, 9000, { cache: 'no-store' });
+    for (const s in j) if (j[s] && j[s].c && j[s].c.length > 1) INTRA[s] = j[s];
+    if (view === 'stock' && curSym === ALL) softRender();
+  } catch (e) { /* 다음 주기에 다시 */ } finally { intraBusy = false; }
+}
 const scrollChip = el => { const c = el.querySelector('.chips [aria-pressed="true"]'); if (c) c.scrollIntoView({ inline: 'center', block: 'nearest' }); };
 // 종목 탭 맨 앞 「전체」: 관심종목 전체의 현재가·등락·추이를 한 화면에
 function allView() {
@@ -508,10 +519,10 @@ function allView() {
   const up = rows.filter(x => x.d1 > 0).length, dn = rows.filter(x => x.d1 < 0).length, sig = rows.filter(x => x.p && x.p.kind === 'buy').length;
   let h = `<div class="card"><h2>관심종목 전체 <span class="muted small">${rows.length}개 · 오름 ${up} · 내림 ${dn}${sig ? ` · 신규 매수 신호 ${sig}` : ''}</span></h2><div class="chips seg2" style="margin-bottom:6px"><button class="chip" data-allsort="order" aria-pressed="${ALL_SORT === 'order'}">내 순서</button><button class="chip" data-allsort="chg" aria-pressed="${ALL_SORT === 'chg'}">등락률순</button></div>`;
   if (!rows.length) return h + '<div class="empty">종목을 추가하세요.</div></div>';
-  h += `<div class="allh small muted"><span>종목</span><span>추이(3개월)</span><span>현재가·전일</span></div>` + sorted.map(({ w, lv, p, d1, d5, d21, a }) => {
+  h += `<div class="allh small muted"><span>종목</span><span>오늘 추이</span><span>등락률·현재가</span></div>` + sorted.map(({ w, lv, p, d1, d5, d21, a }) => {
     if (!lv) return `<button class="allrow" data-sym="${esc(w.sym)}"><span class="an"><b>${esc(dispName(w))}</b><span class="small muted">시세 없음</span></span></button>`;
-    const x = extNow(w.sym), cl = a ? a.c.slice(-63) : [], upc = cl.length > 1 && cl.at(-1) >= cl[0], pc = v => v == null ? '–' : F.pct(v);
-    return `<button class="allrow" data-sym="${esc(w.sym)}"><span class="an"><b>${esc(dispName(w))}</b><span class="small">${w.lev > 1 ? pill(w.lev + '배', 'warn') + ' ' : ''}${p ? actPill(lv.lens[S.settings.lens], p) : ''}</span></span><span class="asp">${wkSpark(cl, upc)}</span><span class="ap"><b>${fmtPx(w.sym, lv.price)}</b><span class="small ${cls(d1)}">${d1 == null ? '–' : F.pct(d1)}</span></span><span class="am small muted"><span>5일 <b class="${cls(d5)}">${pc(d5)}</b></span><span>1개월 <b class="${cls(d21)}">${pc(d21)}</b></span>${x ? `<span>${extName(x)} <b class="${cls(x.chg)}">${fmtPx(w.sym, x.p)}</b></span>` : ''}</span></button>`;
+    const x = extNow(w.sym), it = INTRA[w.sym], ic = it && it.c, pc = v => v == null ? '–' : F.pct(v), base = it && it.pc > 0 ? it.pc : ic && ic[0], upc = ic ? ic.at(-1) >= base : (d1 || 0) >= 0;
+    return `<button class="allrow" data-sym="${esc(w.sym)}"><span class="an"><span class="ant"><b>${esc(dispName(w))}</b>${p ? actPill(lv.lens[S.settings.lens], p) : ''}</span></span><span class="asp">${ic ? wkSpark(ic, upc) : '<span class="small muted">–</span>'}</span><span class="ap"><b class="${cls(d1)}">${d1 == null ? '–' : F.pct(d1)}</b><span class="small">${fmtPx(w.sym, lv.price)}</span></span><span class="am small muted"><span>5일 <b class="${cls(d5)}">${pc(d5)}</b></span><span>1개월 <b class="${cls(d21)}">${pc(d21)}</b></span>${x ? `<span>${extName(x)} <b class="${cls(x.chg)}">${F.pct(x.chg)}</b></span>` : ''}</span></button>`;
   }).join('');
   return h + `<p class="small muted" style="margin:10px 0 0">종목을 누르면 상세로 이동합니다. 좌우로 밀어도 다음 종목으로 넘어갑니다.</p></div>`;
 }
@@ -519,7 +530,7 @@ function vStock() {
   if (!curSym || (curSym !== ALL && !S.watch.find(w => w.sym === curSym))) curSym = ALL; const w = S.watch.find(x => x.sym === curSym), L = S.settings.lens, el = $('#v-stock');
   if (watchEdit && S.watch.length) { el.innerHTML = watchEditor(); return; }
   let h = `<div class="chips" style="margin-bottom:10px"><button class="chip" data-sym="${ALL}" aria-pressed="${curSym === ALL}">전체</button>${S.watch.map(x => `<button class="chip" data-sym="${esc(x.sym)}" data-drag="${esc(x.sym)}" aria-pressed="${x.sym === curSym}">${esc(dispName(x))}</button>`).join('')}<button class="chip" id="addSym">＋ 추가</button><button class="chip" id="editWatch">순서·삭제</button></div>`;
-  if (curSym === ALL) { el.innerHTML = h + allView(); scrollChip(el); return; }
+  if (curSym === ALL) { el.innerHTML = h + allView(); scrollChip(el); intraTick(!Object.keys(INTRA).length); return; }
   if (!w) { el.innerHTML = h + '<div class="empty">종목을 추가하세요.</div>'; return; }
   const lv = LIVE[w.sym], ent = FEAT[w.sym];
   if (!lv) { el.innerHTML = h + `<div class="card"><h2>${esc(w.sym)} 시세 없음</h2><p class="muted">아직 데이터를 받지 못했습니다(신규 종목은 전체 이력 수집에 몇 초 걸립니다).</p><div class="row"><button class="btn pri" id="fetchOne">이 종목 시세 받기</button><button class="btn danger" id="delSym">삭제</button></div><label class="f" style="margin-top:12px">CSV 붙여넣기(날짜,종가)<textarea id="csvIn"></textarea></label><button class="btn" id="csvGo" style="margin-top:8px">CSV 적용</button></div>`; return; }
@@ -1382,6 +1393,6 @@ window.addEventListener('online', () => refresh(false)); window.addEventListener
   try { LIVE_URL = okProxy((await jget('data/live.json?t=' + Date.now(), 4000, { cache: 'no-store' })).live); } catch (e) { }
   recompute(); render();                         // 저장된 마지막 데이터로 즉시 표시(오프라인에서도 동작)
   await refresh(false);                           // 이어서 최신화
-  checkUpdate(); setInterval(checkUpdate, 5 * 6e4); setInterval(tick, 60000); setInterval(liveTick, 10000); setInterval(extTick, 10000); extTick(true); setInterval(renderFresh, 15000);
+  checkUpdate(); setInterval(checkUpdate, 5 * 6e4); setInterval(tick, 60000); setInterval(liveTick, 5000); setInterval(extTick, 5000); setInterval(intraTick, 10000); extTick(true); document.addEventListener('visibilitychange', () => { if (!document.hidden) { liveTick(); extTick(true); intraTick(true); } }); setInterval(renderFresh, 15000);
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();

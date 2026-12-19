@@ -1,7 +1,7 @@
 """매일 자체 검증 → data/check/report.json · forward.json
     python tools/selfcheck.py            전체 검사 + 실제 적중 기록 갱신
     python tools/selfcheck.py --carry    검사 없이 직전 결과만 이어받기(잦은 시세 갱신 실행용)
-    python tools/selfcheck.py --alert    자료 문제가 이틀 연속이면 종료 코드 1(배포 뒤 알림 메일용)
+    python tools/selfcheck.py --alert    자료 문제가 사흘 연속이면 종료 코드 1(배포 뒤 알림 메일용)
 ① 계산 검사: 점수·차트 규칙의 미래 참조, 옵션 계산식. 실패하면 종료 코드 2(배포 중단 대상).
 ② 자료 검사: 다른 출처와 종가 대조, 날짜·급변·지연, 옵션 자료의 앞뒤가 맞는지. 문제는 보고서에 남기고 종료 코드 0.
 ③ 실제 적중 기록: 오늘 낸 값(매수 신호·만기별 예상 범위·실적 추정일·옵션 벽)을 적어 두고, 결과가 나오면 맞춰 본다.
@@ -161,7 +161,7 @@ def check_options(uni, px):
     add("sec", "PC 수집(SEC 거물 거래)이 최근 14일 안에 성공", age is not None and age <= 14, f"마지막 성공 {age:.1f}일 전" if age is not None else "성공 기록 없음 — PC 예약 작업·전원 확인")
     ps = local("pos/status.json", {}) or {}
     pa = (NOW - ps.get("t", 0)) / 86400
-    add("posage", "포지션·수급 수집이 최근 3일 안에 실행", pa <= 3, f"마지막 수집 {pa:.1f}일 전")
+    add("posage", "포지션·수급 수집이 최근 4일 안에 실행(주말 포함)", pa <= 4, f"마지막 수집 {pa:.1f}일 전")
     cal = local("calendar.json", {}) or {}
     ahead = [e for e in cal.get("events", []) if "FOMC" in str(e) and TODAY.isoformat() <= str(e.get("d", "")) <= (TODAY + dt.timedelta(days=75)).isoformat()]
     add("cal", "연준 회의 일정이 앞으로 75일 안에 있음", bool(ahead), f"{len(ahead)}건" if ahead else "일정 없음")
@@ -171,7 +171,7 @@ def check_options(uni, px):
     notes = [str(x) for x in mac.get("notes") or []]
     t10 = ((mac.get("series") or {}).get("T10Y") or {}).get("d") or [None]
     t10age = (TODAY - dt.date.fromisoformat(t10[-1])).days if t10[-1] else 99
-    add("tsy", "재무부 금리 수집이 정상이고 5일 안의 값", not notes and t10age <= 5, "; ".join(notes[:2])[:90] or f"마지막 {t10[-1]}")
+    add("tsy", "재무부 금리가 5일 안의 값(일시적 수집 실패는 값이 오래될 때만 문제)", t10age <= 5, "; ".join(notes[:2])[:90] or f"마지막 {t10[-1]}")
 
 
 # ───────── ③ 실제 적중 기록 ─────────
@@ -272,9 +272,9 @@ def main():
     if "--alert" in sys.argv:
         rep = local("check/report.json") or {}
         h = rep.get("history", [])
-        both = set(h[-1].get("ids", [])) & set(h[-2].get("ids", [])) if len(h) >= 2 else set()
+        both = set.intersection(*[set(x.get("ids", [])) for x in h[-3:]]) if len(h) >= 3 else set()   # 사흘 연속일 때만(하루·이틀짜리 일시 문제로 메일이 오지 않게)
         names = [c["name"] + " — " + c["detail"] for c in rep.get("checks", []) if c["id"] in both]
-        print("이틀 연속 문제:" if names else "이틀 연속 문제 없음", *names, sep="\n  ")
+        print("사흘 연속 문제:" if names else "사흘 연속 문제 없음", *names, sep="\n  ")
         return 1 if names else 0
     if "--carry" in sys.argv:
         for rel, v in (("check/report.json", prev), ("check/forward.json", log if log.get("t") else None)):

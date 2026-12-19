@@ -367,3 +367,5 @@ button,summary,.chip,.act{touch-action:manipulation}
 .allrow{width:100%;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;padding:11px 0;cursor:pointer;min-height:56px}.allrow .an{display:grid;gap:3px;min-width:0}.allrow .an>b{font-size:.98rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.allrow .ap{display:grid;justify-items:end;gap:2px;font-variant-numeric:tabular-nums}.allrow .ap>b{font-size:.98rem}.allrow .am{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 14px;font-variant-numeric:tabular-nums}.allrow .asp .spark{display:block}
 .chip[data-allsort]{min-height:36px;padding:4px 14px}
 html,body{overscroll-behavior-x:none}
+
+.allrow .ant{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}.allrow .ap>b{font-size:1rem}.allrow .ap>.small{color:var(--mut)}

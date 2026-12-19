@@ -82,7 +82,7 @@ async function handle(req, env) {
     const u = new URL(req.url), origin = req.headers.get('origin') || '', allowed = okOrigin(origin, env);
     const H = { 'content-type': 'application/json; charset=utf-8', ...SEC_HEADERS, vary: 'origin', ...(allowed ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET' } : {}) };
     const reply = (body, status = 200, maxAge = 0) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { ...H, 'cache-control': maxAge ? 'public, max-age=' + maxAge : 'no-store' } });
-    if (!['/api/batch', '/api/ext', '/api/news', '/api/chart', '/api/search', '/api/fund', '/api/track', '/api/tracked', '/api/tr'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
+    if (!['/api/batch', '/api/intra', '/api/ext', '/api/news', '/api/chart', '/api/search', '/api/fund', '/api/track', '/api/tracked', '/api/tr'].includes(u.pathname)) return u.pathname === '/' ? reply({ ok: true }) : reply({ error: 'not found' }, 404);
     if (!allowed) return reply({ error: 'forbidden' }, 403);   // 앱 주소·로컬 개발만 허용
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     if (req.method !== 'GET') return reply({ error: 'method not allowed' }, 405);
@@ -114,7 +114,7 @@ async function handle(req, env) {
       const one = async s => {
         for (const h of HOSTS) {
           try {
-            const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=${rng}&interval=1d`, { headers: UA, cf: { cacheTtl: 10, cacheEverything: true } });
+            const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=${rng}&interval=1d`, { headers: UA, cf: { cacheTtl: 5, cacheEverything: true } });
             if (!r.ok) continue; const res = (await r.json()).chart.result[0], d = [], c = [];
             res.timestamp.forEach((t, i) => { const v = res.indicators.quote[0].close[i]; if (v != null) { const day = barDay(s, t); if (d[d.length - 1] === day) c[c.length - 1] = +v.toFixed(4); else { d.push(day); c.push(+v.toFixed(4)); } } });
             return [s, { d, c, mt: res.meta && res.meta.regularMarketTime }];
@@ -122,7 +122,24 @@ async function handle(req, env) {
         }
         return [s, null];
       };
-      return reply(Object.fromEntries((await Promise.all(syms.map(one))).filter(x => x[1])), 200, 10);
+      return reply(Object.fromEntries((await Promise.all(syms.map(one))).filter(x => x[1])), 200, 5);
+    }
+    if (u.pathname === '/api/intra') {   // 오늘(없으면 직전 거래일) 정규장 5분봉 종가 — 종목 「전체」 화면의 당일 추이선용
+      const syms = (u.searchParams.get('s') || '').toUpperCase().split(',').map(s => s.trim()).filter(Boolean).slice(0, 30);
+      if (!syms.length || !syms.every(s => SYM.test(s))) return reply({ error: 'bad request' }, 400);
+      const one = async s => {
+        for (const h of HOSTS) {
+          try {
+            const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=1d&interval=5m`, { headers: UA, cf: { cacheTtl: 20, cacheEverything: true } });
+            if (!r.ok) continue; const res = (await r.json()).chart.result[0], q = res.indicators.quote[0].close, c = [];
+            (res.timestamp || []).forEach((t, i) => { if (q[i] != null) c.push(+q[i].toFixed(4)); });
+            if (c.length < 2) continue;
+            return [s, { c, pc: res.meta && res.meta.chartPreviousClose, t: res.meta && res.meta.regularMarketTime }];
+          } catch (e) { /* 다음 호스트 */ }
+        }
+        return null;
+      };
+      return reply(Object.fromEntries((await Promise.all(syms.map(one))).filter(Boolean)), 200, 20);
     }
     if (u.pathname === '/api/ext') {   // 미국 종목의 프리장·애프터장 마지막 체결가(야후 5분봉)
       const syms = (u.searchParams.get('s') || '').toUpperCase().split(',').map(s => s.trim()).filter(Boolean).slice(0, 30);
@@ -130,14 +147,14 @@ async function handle(req, env) {
       const one = async s => {
         if (/\.K[SQ]$/.test(s)) {   // 한국 종목: 대체거래소(NXT) 프리·애프터마켓 값(네이버 공개 시세)
           try {
-            const r = await fetch(`https://polling.finance.naver.com/api/realtime/domestic/stock/${s.slice(0, -3)}`, { headers: UA, cf: { cacheTtl: 20, cacheEverything: true } });
+            const r = await fetch(`https://polling.finance.naver.com/api/realtime/domestic/stock/${s.slice(0, -3)}`, { headers: UA, cf: { cacheTtl: 8, cacheEverything: true } });
             if (!r.ok) return null;
             return [s, krExtQuote(((await r.json()).datas || [])[0])];
           } catch (e) { return null; }
         }
         for (const h of HOSTS) {
           try {
-            const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=1d&interval=5m&includePrePost=true`, { headers: UA, cf: { cacheTtl: 20, cacheEverything: true } });
+            const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=1d&interval=5m&includePrePost=true`, { headers: UA, cf: { cacheTtl: 8, cacheEverything: true } });
             if (!r.ok) continue;
             return [s, extQuote((await r.json()).chart.result[0])];
           } catch (e) { /* 다음 호스트 */ }
@@ -146,7 +163,7 @@ async function handle(req, env) {
       };
       const out = Object.fromEntries((await Promise.all(syms.map(one))).filter(Boolean));
       if (usNight(Date.now())) Object.assign(out, await nightQuotes(syms.filter(s => !/\.K[SQ]$/.test(s))));
-      return reply(out, 200, 20);
+      return reply(out, 200, 8);
     }
     if (u.pathname === '/api/news') {   // 주요 뉴스: 믿을 만한 매체의 중요한 기사만(선별 규칙은 news.js). 제목·출처·링크는 원문 그대로
       const now = Math.floor(Date.now() / 1000), rss = async (url, ttl) => { for (let i = 0; ; i++) { const r = await fetch(url, { headers: UA, cf: { cacheTtl: ttl, cacheEverything: true } }); if (r.ok) return parseRss(await r.text()); if (i || ![429, 500, 502, 503].includes(r.status)) throw new Error(r.status); await new Promise(f => setTimeout(f, 700)); } };   // 일시 오류(제한·과부하)는 한 번만 다시 시도하고, 그래도 안 되면 포기(접근 제한을 우회하지 않는다)
