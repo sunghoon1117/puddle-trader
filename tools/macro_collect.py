@@ -46,11 +46,16 @@ def treasury(years):
     return {k: {"d": a, "v": b, "lag": 1} for k, (a, b) in ser.items() if a}
 
 
+T0 = time.time()
+BUDGET = 240   # FRED 가 느릴 때 배포 전체가 늦어지지 않게 전체 시간 상한(초). 넘으면 남은 계열은 이전 값 유지
+
 def fred(sid, lag):
     last = None
     for i in range(3):
+        if time.time() - T0 > BUDGET:
+            raise RuntimeError("시간 상한")
         try:
-            txt = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={(dt.date.today() - dt.timedelta(days=1100)).isoformat()}", 70)
+            txt = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={(dt.date.today() - dt.timedelta(days=1100)).isoformat()}", 25)
             rows = list(csv.reader(io.StringIO(txt)))[1:]
             d = [r[0] for r in rows if len(r) > 1 and r[1] not in ("", ".")]; v = [float(r[1]) for r in rows if len(r) > 1 and r[1] not in ("", ".")]
             if len(d) > 5:
