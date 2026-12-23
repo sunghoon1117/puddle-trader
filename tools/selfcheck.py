@@ -116,7 +116,10 @@ def check_cross(uni, px):
 
 
 def check_options(uni, px):
-    bad, n = [], 0
+    bad, n, stale = [], 0, []
+    st0 = local("pos/status.json", {}) or {}
+    # Nasdaq 가 응답하지 않는 외부 장애(서버·PC 모두 시간 초과)면 우회하지 않고 이전 값을 유지한다 → 14일까지는 ‘확인 못 함’으로 적고 실패로 세지 않는다
+    outage = any("nasdaq" in x and ("쉼" in x or "휴지" in x or "timed out" in x or "시간 초과" in x) or "옵션 호가" in x for x in st0.get("notes", []))
     for w in uni["watch"]:
         s = w["sym"]
         if "." in s or s not in px:
@@ -137,12 +140,16 @@ def check_options(uni, px):
         inv = sum(1 for a, b in zip(rows, rows[1:]) if b[2] < a[2] * 0.9)
         if inv > 1:
             bad.append(f"{s} 먼 만기의 예상 폭이 더 작음 {inv}곳")
-        if (TODAY - dt.date.fromisoformat(f["asof"])).days > 4:
+        late = (TODAY - dt.date.fromisoformat(f["asof"])).days
+        if late > (14 if outage else 4):
             bad.append(f"{s} 옵션 자료 지연 {f['asof']}")
+        elif late > 4:
+            stale.append(f"{s} {f['asof']}")
     st = local("pos/status.json", {})
-    if st.get("notes"):
-        bad.append(f"수집 문제 {len(st['notes'])}건: {st['notes'][0][:50]}")
-    add("opt", "옵션 자료의 앞뒤가 맞음", not bad, ", ".join(bad[:4]) or f"{n}개 정상")
+    notes = [x for x in st.get("notes", []) if not (outage and ("nasdaq" in x or "옵션 호가" in x or "배당" in x or "시간 상한" in x or "timed out" in x))]
+    if notes:
+        bad.append(f"수집 문제 {len(notes)}건: {notes[0][:50]}")
+    add("opt", "옵션 자료의 앞뒤가 맞음", not bad, ", ".join(bad[:4]) or (f"{n}개 정상" + (f" · Nasdaq 응답 없음으로 이전 값 유지({stale[0]} 등 {len(stale)}개, 확인 못 함)" if stale else "")))
     two = []
     for w in uni["watch"]:
         f = (local(f"pos/{safe(w['sym'])}.json") or {}).get("flow") or {}
