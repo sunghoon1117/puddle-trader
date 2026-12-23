@@ -30,7 +30,9 @@ def safe(s):
     return s.replace("^", "_").replace("/", "_")
 
 
-STATE = {"blocked": {}}
+STATE = {"blocked": {}, "fail": {}}
+T0 = time.time()
+BUDGET = 540   # 이 시간(초)을 넘기면 남은 종목은 이전 값을 유지하고 마무리(작업 제한 시간에 잘려 기록이 안 남는 일을 막는다)
 
 
 def get(url, source, timeout=60, raw=False):
@@ -40,11 +42,19 @@ def get(url, source, timeout=60, raw=False):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
             b = r.read()
+            STATE["fail"][source] = 0
             return b if raw else b.decode("utf8", "replace")
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
             STATE["blocked"][source] = time.time() + 12 * 3600
             raise Blocked("%s HTTP %d" % (source, e.code))
+        raise
+    except (OSError, ValueError) as e:   # 시간 초과·연결 끊김이 연달아 나면 같은 출처를 계속 두드리지 않고 이번 실행에서는 쉰다(우회 아님, 이전 값 유지)
+        STATE["fail"][source] = STATE["fail"].get(source, 0) + 1
+        if STATE["fail"][source] >= 3:
+            STATE["blocked"][source] = time.time() + 2 * 3600
+            STATE["fail"][source] = 0
+            raise Blocked("%s 연속 %s — 2시간 쉼" % (source, type(e).__name__))
         raise
 
 
@@ -739,6 +749,10 @@ def main():
         s = w["sym"]
         rel = f"pos/{safe(s)}.json"
         cur = site_or_local(rel, {"s": s, "t": 0})
+        if time.time() - T0 > BUDGET:   # 시간 상한: 남은 종목은 새로 받지 않고 이전 파일을 그대로 잇는다
+            notes.append(f"{s} 시간 상한으로 건너뜀 — 이전 데이터 유지")
+            dump(rel, cur); files.append(f"{safe(s)}.json")
+            continue
         ch = run(f"{s} 옵션 호가", lambda: option_chain(s, "stocks" if w.get("type") == "stock" else "etf"))
         chains[s] = ch
         o = run(f"{s} 옵션", lambda: options_summary(s, ch["spot"] if ch else last_close(s), today))

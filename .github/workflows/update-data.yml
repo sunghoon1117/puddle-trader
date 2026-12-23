@@ -65,7 +65,7 @@ jobs:
       - name: 포지션·수급 수집 (옵션·선물·공매도·기관·투자자별·레버리지, 장 마감 뒤 하루 1회 · 접근 제한 시 이전 데이터 유지)
         if: github.event_name != 'schedule' || github.event.schedule == '30 22 * * 1-5' || github.event.schedule == '40 7 * * 1-5' || github.event.schedule == '0 6 * * *'
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 15
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: python tools/position_collect.py ${{ github.event.schedule == '40 7 * * 1-5' && '--kr' || ((github.event_name == 'workflow_dispatch' || github.event.schedule == '30 22 * * 1-5' || github.event.schedule == '0 6 * * *') && '--force' || '') }}
