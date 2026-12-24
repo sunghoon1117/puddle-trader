@@ -111,7 +111,7 @@ async function syncStatic() {   // 1순위: 같은 출처의 data/ (GitHub Actio
   try {
     const man = await jget('data/manifest.json?t=' + Date.now(), 8000, { cache: 'no-store' }), local = (await IDB.get('man')) || { symbols: {} }, todo = [];
     for (const s of Object.keys(man.symbols)) if (!PX[s] || (man.symbols[s].t || 0) > ((local.symbols[s] || {}).t || 0)) todo.push(s);
-    let n = 0; const q = [...todo]; const w = async () => { while (q.length) { const s = q.shift(); try { const j = await jget('data/px/' + safe(s) + '.json?v=' + (man.symbols[s].t || 0), 20000); await putPX(s, { d: j.d, c: j.c, t: (j.t || 0) * 1000, mt: j.mt }); local.symbols[s] = man.symbols[s]; n++; } catch (e) { } } };
+    let n = 0; const q = [...todo]; const w = async () => { while (q.length) { const s = q.shift(); try { const j = await jget('data/px/' + safe(s) + '.json?v=' + (man.symbols[s].t || 0), 20000); const o = { d: j.d, c: j.c, t: (j.t || 0) * 1000, mt: j.mt }; await putPX(s, PX[s] && PX[s].mt > (j.mt || 0) && PX[s].d.at(-1) >= o.d.at(-1) ? merge(o, PX[s]) : o); local.symbols[s] = man.symbols[s]; n++; } catch (e) { } } };
     await Promise.all([w(), w(), w(), w()]);
     MAN = man; await IDB.set('man', Object.assign(local, { updated: man.updated })); try { FUND = await jget('data/fund.json?t=' + man.updated, 8000); IDB.set('fund', FUND); } catch (e) { }
     return { ok: true, n, stale: man.updated ? (Date.now() / 1e3 - man.updated) : 1e9 };
@@ -161,7 +161,7 @@ async function checkUpdate() {
 /* 실시간 계층: 장중 20초마다 '배치 API'(PC 서버 또는 내 프록시)로 최근 일봉을 받아 마지막 봉을 갱신. 없으면 조용히 건너뜀(5분 주기 data/ 가 기본) */
 let liveAt = 0, liveBusy = false;
 async function liveTick() {
-  if (document.hidden || !S.settings.auto || !(marketOpen() || krOpen()) || busy || liveBusy) return;
+  if (document.hidden || !S.settings.auto || busy || liveBusy || (!(marketOpen() || krOpen()) && Date.now() - liveAt < 60e3)) return;   // 장이 닫혀 있어도 1분마다 확인(마감 직후 전일 대비 등락률이 늦게 바뀌지 않게)
   const bases = []; if (proxyBase()) bases.push(proxyBase()); if (localApi()) bases.push('');
   if (!bases.length) return; liveBusy = true;
   const syms = [...new Set(['KRW=X', 'DX-Y.NYB', 'SPY', 'QQQ', '^VIX', '^VIX3M', ...watchSyms()])].slice(0, 30);

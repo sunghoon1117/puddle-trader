@@ -154,7 +154,7 @@ async function handle(req, env) {
         }
         for (const h of HOSTS) {
           try {
-            const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?range=1d&interval=5m&includePrePost=true`, { headers: UA, cf: { cacheTtl: 8, cacheEverything: true } });
+            const r = await fetch(`https://${h}/v8/finance/chart/${encodeURIComponent(s)}?period1=${Math.floor(Date.now() / 1000) - 5 * 86400}&period2=${Math.floor(Date.now() / 1000) + 60}&interval=5m&includePrePost=true`, { headers: UA, cf: { cacheTtl: 8, cacheEverything: true } });
             if (!r.ok) continue;
             return [s, extQuote((await r.json()).chart.result[0])];
           } catch (e) { /* 다음 호스트 */ }

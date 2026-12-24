@@ -175,7 +175,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         def one(sym):
             for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
                 try:
-                    with urllib.request.urlopen(urllib.request.Request(f"https://{host}/v8/finance/chart/{urllib.parse.quote(sym)}?range=1d&interval=5m&includePrePost=true", headers=UA), timeout=10) as r:
+                    with urllib.request.urlopen(urllib.request.Request(f"https://{host}/v8/finance/chart/{urllib.parse.quote(sym)}?period1={int(time.time()) - 5 * 86400}&period2={int(time.time()) + 60}&interval=5m&includePrePost=true", headers=UA), timeout=10) as r:
                         return sym, quote(json.loads(r.read())["chart"]["result"][0]), True
                 except Exception:
                     continue
