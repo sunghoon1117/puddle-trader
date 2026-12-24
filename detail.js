@@ -301,7 +301,7 @@ async function loadNews(key, path) {
   const o = NEWS[key] || (NEWS[key] = {}), b = proxyBase(); if (!b || o.busy || (o.d && Date.now() - o.at < 10 * 6e4) || (o.failAt && Date.now() - o.failAt < 2 * 6e4)) return;
   o.busy = true;
   try {
-    const j = await jget(b + path, 15000), d = key === 'm' ? { us: newsItems(j.us), kr: newsItems(j.kr), fed: newsItems(j.fed) } : { items: newsItems(j.items) };
+    const j = await jget(b + path, 30000), d = key === 'm' ? { us: newsItems(j.us), kr: newsItems(j.kr), fed: newsItems(j.fed) } : { items: newsItems(j.items) };
     if (Object.values(d).every(v => v == null)) throw new Error('empty');
     o.d = d; o.at = Date.now(); o.failAt = 0; NEWS_IDB();
   } catch (e) { o.failAt = Date.now(); }
@@ -401,7 +401,7 @@ function daySummary(w, bars, ta, ctx) {
     const r = I.rsi[m]; if (r != null) { if (r >= 70) chart.push(`RSI ${r.toFixed(0)} 과열권`); else if (r <= 30) chart.push(`RSI ${r.toFixed(0)} 과매도권`); }
     if (ta && ta.levels) { for (const q of ta.levels.res || []) if (pc < q.p && C >= q.p) { chart.push(`저항선 ${fmtPx(w.sym, q.p)} 돌파`); break; } for (const q of ta.levels.sup || []) if (pc > q.p && C <= q.p) { chart.push(`지지선 ${fmtPx(w.sym, q.p)} 이탈`); break; } }
   }
-  const l1 = `${F.pct(d1)} 오늘${rel != null ? ` · ${bn} 대비 ${(rel >= 0 ? '+' : '') + (rel * 100).toFixed(1)}%p` : ''}`;
+  const isToday = a.d.at(-1) === (isKR(w.sym) ? kstDay(Date.now() / 1000) : etDay(Date.now() / 1000)), l1 = `${F.pct(d1)} ${isToday ? '오늘' : `${+a.d.at(-1).slice(5, 7)}/${+a.d.at(-1).slice(8, 10)} 마감`}${rel != null ? ` · ${bn} 대비 ${(rel >= 0 ? '+' : '') + (rel * 100).toFixed(1)}%p` : ''}`;
   const l2 = `최근 5일 ${F.pct(d5)} · 1개월 ${F.pct(d21)} · 52주 고점 대비 ${F.pct(dd)}`;
   // ── 종목 탭 전체 종합(신호·추세·위치·일정·옵션·수급·내부자·가치·내 상태) ──
   const ck = [], add = (tone, name, text) => { if (text) ck.push([tone, name, text]); }, cx = ctx || {}, p = cx.p, lv = cx.lv, px = lv ? lv.price : c[n - 1], fx = v => fmtPx(w.sym, v);

@@ -166,7 +166,11 @@ async function handle(req, env) {
       return reply(out, 200, 8);
     }
     if (u.pathname === '/api/news') {   // 주요 뉴스: 믿을 만한 매체의 중요한 기사만(선별 규칙은 news.js). 제목·출처·링크는 원문 그대로
-      const now = Math.floor(Date.now() / 1000), rss = async (url, ttl) => { for (let i = 0; ; i++) { const r = await fetch(url, { headers: UA, cf: { cacheTtl: ttl, cacheEverything: true } }); if (r.ok) return parseRss(await r.text()); if (i || ![429, 500, 502, 503].includes(r.status)) throw new Error(r.status); await new Promise(f => setTimeout(f, 700)); } };   // 일시 오류(제한·과부하)는 한 번만 다시 시도하고, 그래도 안 되면 포기(접근 제한을 우회하지 않는다)
+      // 모으는 데 여러 초가 걸리므로 성공한 결과는 5분 동안 그대로 다시 준다
+      const ck = new Request('https://news.cache.invalid/' + encodeURIComponent(u.search)), edge = globalThis.caches && caches.default, hit = edge && await edge.match(ck);
+      if (hit) return reply(await hit.text(), 200, 300);
+      const done = async body => { if (edge) await edge.put(ck, new Response(JSON.stringify(body), { headers: { 'cache-control': 'max-age=300' } })); return reply(body, 200, 300); };
+      const now = Math.floor(Date.now() / 1000), rss = async (url, ttl) => { for (let i = 0; ; i++) { const r = await fetch(url, { headers: UA, cf: { cacheTtl: ttl, cacheEverything: true }, signal: AbortSignal.timeout(6000) }); if (r.ok) return parseRss(await r.text()); if (i || ![429, 500, 502, 503].includes(r.status)) throw new Error(r.status); await new Promise(f => setTimeout(f, 700)); } };   // 일시 오류(제한·과부하)는 한 번만 다시 시도하고, 그래도 안 되면 포기(접근 제한을 우회하지 않는다)
       const gn = (q, ko) => rss(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${ko ? 'ko&gl=KR&ceid=KR:ko' : 'en-US&gl=US&ceid=US:en'}`, 600);
       const krFeeds = async () => { const r = await Promise.allSettled([['https://www.yna.co.kr/rss/economy.xml', '연합뉴스'], ['https://www.mk.co.kr/rss/50200011/', '매일경제']].map(async ([f, src]) => (await rss(f, 600)).map(x => ({ ...x, src })))); const a = r.filter(x => x.status === 'fulfilled').flatMap(x => x.value); return a.length ? a : null; };   // 구글 뉴스가 막히면 연합뉴스·매일경제 경제 기사 목록에서 고른다
       if (u.searchParams.get('m')) {   // 시장 전체: 미국·한국 시장 기사 + 연준 공식 발표
@@ -174,7 +178,7 @@ async function handle(req, env) {
         if (us.status !== 'fulfilled' && kr.status !== 'fulfilled' && fed.status !== 'fulfilled') return reply({ error: 'upstream', code: [us, kr, fed].map(r => r.status === 'fulfilled' ? 'ok' : String(r.reason && r.reason.message || r.reason).slice(0, 20)).join(',') }, 502);
         const ok = r => r.status === 'fulfilled' ? r.value : null;
         let usItems = ok(us); if (!usItems) { try { usItems = withDomainSource(await rss('https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC&region=US&lang=en-US', 600)); } catch (e) { /* 미국 시장 기사 없음으로 표시 */ } }   // 구글 뉴스가 막히면 야후 지수 헤드라인
-        return reply({ us: usItems && pickNews(usItems, { ko: false, now, maxAgeH: 30, limit: 4 }), kr: ok(kr) && pickNews(ok(kr), { ko: true, now, maxAgeH: 30, limit: 4 }), fed: ok(fed) && pickOfficial(ok(fed), now), at: now }, 200, 300);
+        return done({ us: usItems && pickNews(usItems, { ko: false, now, maxAgeH: 30, limit: 4 }), kr: ok(kr) && pickNews(ok(kr), { ko: true, now, maxAgeH: 30, limit: 4 }), fed: ok(fed) && pickOfficial(ok(fed), now), at: now });
       }
       const sym = (u.searchParams.get('s') || '').toUpperCase(), name = (u.searchParams.get('n') || '').replace(/[^\p{L}\p{N} .&'+-]/gu, '').trim().slice(0, 30), etf = u.searchParams.get('t') === 'etf', ko = /\.K[SQ]$/.test(sym);
       if (!SYM.test(sym)) return reply({ error: 'bad request' }, 400);
@@ -191,7 +195,7 @@ async function handle(req, env) {
       let got = pickNews(items, { ko, now, maxAgeH: 96, limit: 5, rel, loose: true });
       if (got.length < 3 && !ko && via === 'g') { try { const y = withDomainSource(await rss(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(sym)}&region=US&lang=en-US`, 600)); got = pickNews(items.concat(y), { ko, now, maxAgeH: 96, limit: 5, rel, loose: true }); } catch (e) { /* 구글 결과만 */ } }   // 기사가 적으면 야후 종목 헤드라인을 보탠다
       if (got.length < 3) got = pickNews(items, { ko, now, maxAgeH: 168, limit: 5, rel, loose: true });   // 3개 미만이면 최근 7일까지 넓혀 기본 3~5개를 채운다
-      return reply({ items: got, at: now, via }, 200, 300);
+      return done({ items: got, at: now, via });
     }
     if (u.pathname === '/api/search') {   // 종목 검색(이름·티커) — 야후 검색 결과에서 주식·ETF만
       const q = (u.searchParams.get('q') || '').trim().slice(0, 40);

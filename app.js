@@ -7,6 +7,8 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const CFONT = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';   // 캔버스 글꼴(system-ui 를 모르는 환경에서 명조체로 바뀌지 않게)
 const num = v => { const t = String(v ?? '').normalize('NFKC').trim().replace(/\s/g, ''); if (!t) return null; const ok = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replace(/,/g, '') : (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? t : null); if (ok == null) return null; const n = parseFloat(ok); return isFinite(n) && Math.abs(n) <= 1e12 ? (n === 0 ? 0 : n) : null; };   // '0,5'·'12abc'·1e300 같은 모호하거나 비정상 입력은 null
 const cleanSym = x => String(x || '').toUpperCase().replace(/[^A-Z0-9.^=-]/g, '').slice(0, 15);
+// 직접 입력한 티커: 글자를 몰래 지워 다른 종목이 되지 않게, 형식이 틀리면 이유를 돌려준다(맞으면 빈 문자열)
+const symProblem = raw => { const t = String(raw || '').trim().toUpperCase(); if (!t) return '티커를 입력하세요.'; if (cleanSym(t) !== t || !/^\^?[A-Z0-9]/.test(t)) return '티커는 영문·숫자로 입력하세요. (예: NVDA, 005930.KS)'; if (/^\d{6}$/.test(t)) return `한국 종목은 뒤에 .KS(코스피) 또는 .KQ(코스닥)를 붙이세요. (예: ${t}.KS)`; return ''; };
 const okProxy = p => { p = String(p || '').trim().replace(/\/$/, ''); return /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/i.test(p) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(p) ? p : ''; };   // 시세 요청이 갈 수 있는 곳은 우리 워커나 로컬뿐
 const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? String(u) : '#';
 const F = {
@@ -519,7 +521,7 @@ function allView() {
   const up = rows.filter(x => x.d1 > 0).length, dn = rows.filter(x => x.d1 < 0).length, sig = rows.filter(x => x.p && x.p.kind === 'buy').length;
   let h = `<div class="card"><h2>관심종목 전체 <span class="muted small">${rows.length}개 · 오름 ${up} · 내림 ${dn}${sig ? ` · 신규 매수 신호 ${sig}` : ''}</span></h2><div class="chips seg2" style="margin-bottom:6px"><button class="chip" data-allsort="order" aria-pressed="${ALL_SORT === 'order'}">내 순서</button><button class="chip" data-allsort="chg" aria-pressed="${ALL_SORT === 'chg'}">등락률순</button></div>`;
   if (!rows.length) return h + '<div class="empty">종목을 추가하세요.</div></div>';
-  h += `<div class="allh small muted"><span>종목</span><span>오늘 추이</span><span>등락률·현재가</span></div>` + sorted.map(({ w, lv, p, d1, d5, d21, a }) => {
+  h += `<div class="allh small muted"><span>종목</span><span>당일 추이</span><span>등락률·현재가</span></div>` + sorted.map(({ w, lv, p, d1, d5, d21, a }) => {
     if (!lv) return `<button class="allrow" data-sym="${esc(w.sym)}"><span class="an"><b>${esc(dispName(w))}</b><span class="small muted">시세 없음</span></span></button>`;
     const x = extNow(w.sym), it = INTRA[w.sym], ic = it && it.c, pc = v => v == null ? '–' : F.pct(v), base = it && it.pc > 0 ? it.pc : ic && ic[0], upc = ic ? ic.at(-1) >= base : (d1 || 0) >= 0;
     return `<button class="allrow" data-sym="${esc(w.sym)}"><span class="an"><span class="ant"><b>${esc(dispName(w))}</b>${p ? actPill(lv.lens[S.settings.lens], p) : ''}</span></span><span class="asp">${ic ? wkSpark(ic, upc) : '<span class="small muted">–</span>'}</span><span class="ap"><b class="${cls(d1)}">${d1 == null ? '–' : F.pct(d1)}</b><span class="small">${fmtPx(w.sym, lv.price)}</span></span><span class="am small muted"><span>5일 <b class="${cls(d5)}">${pc(d5)}</b></span><span>1개월 <b class="${cls(d21)}">${pc(d21)}</b></span>${x ? `<span>${extName(x)} <b class="${cls(x.chg)}">${F.pct(x.chg)}</b></span>` : ''}</span></button>`;
@@ -549,7 +551,7 @@ function vStock() {
   const ev = E.events(Fx, lv.sc[L], L, prm.thr[L], {}), sm = ev.length ? E.summarize(ev, { [w.sym]: Fx }) : null;
   const bars = chartBars(w.sym), ta = bars && !bars.line ? TA.analyze(bars) : null; if (ta) ta.long = TA.longLines(bars); loadTaCheck(); loadCal();
   const q1 = dayChg(w.sym, lv.price);
-  h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted">${esc(lv.date)} 기준${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
+  h += `<div class="card quote"><div class="q-top"><div class="q-name"><h2>${esc(dispName(w))} ${w.lev > 1 ? pill(w.lev + '배 레버리지', 'warn') : ''}</h2><div class="small muted"><span style="white-space:nowrap">${esc(lv.date)} 기준</span>${freshness().open ? ' · 장중 잠정' : ''}</div></div><div class="q-px"><b>${fmtPx(w.sym, lv.price)}</b>${q1 == null ? '' : pill('전일 ' + F.pct(q1), q1 >= 0 ? 'good' : 'bad')}${extChip(w.sym)}</div></div>${range52(w.sym, Fx.B.dd[i])}
   <div class="rec ${p.kind}"><div class="t">${whole(p.label)}</div>${p.lines.map(l => `<div class="small">• ${esc(l)}</div>`).join('')}</div></div>
   ${daySummary(w, bars, ta, { p, lv, L, hold })}
   ${signalCard(w.sym, sm)}
@@ -904,7 +906,7 @@ function vAcct() {
     let pl$ = 0, cost = 0, day$ = 0, dayBase = 0;
     for (const r of P.rows) { const c0 = r.val / (1 + r.pl); if (isFinite(c0)) { pl$ += r.val - c0; cost += c0; } const q = PX[r.sym] ? lastPx(r.sym, PX[r.sym]) : null; if (q && q.prev > 0 && q.cur > 0) { const b0 = r.val / (q.cur / q.prev); day$ += r.val - b0; dayBase += b0; } }
     const big = P.rows.slice().sort((a, b) => b.wt - a.wt)[0], sg = v => (v >= 0 ? '+' : '-') + mU(Math.abs(v));
-    h += `<div class="mk m3 acct-bar"><div><div class="l">평가손익</div><div class="v ${cls(pl$)}">${sg(pl$)} <span class="small">${cost > 0 ? F.pct(pl$ / cost) : ''}</span></div></div><div><div class="l">오늘 변동</div><div class="v ${cls(day$)}">${dayBase > 0 ? sg(day$) : '–'} <span class="small">${dayBase > 0 ? F.pct(day$ / dayBase) : ''}</span></div></div><div><div class="l">보유 종목</div><div class="v">${P.rows.length}종목 <span class="small muted">${esc(big.sym)} ${F.p0(big.wt)}</span></div></div></div>`;
+    h += `<div class="mk m3 acct-bar"><div><div class="l">평가손익</div><div class="v ${cls(pl$)}">${sg(pl$)} <span class="small">${cost > 0 ? F.pct(pl$ / cost) : ''}</span></div></div><div><div class="l">전일 대비</div><div class="v ${cls(day$)}">${dayBase > 0 ? sg(day$) : '–'} <span class="small">${dayBase > 0 ? F.pct(day$ / dayBase) : ''}</span></div></div><div><div class="l">보유 종목</div><div class="v">${P.rows.length}종목 <span class="small muted">${esc(big.sym)} ${F.p0(big.wt)}</span></div></div></div>`;
   }
   h += `<div class="card holdcard"><h2>보유 종목 <span class="row"><button class="btn sm" id="editCash">현금</button><button class="btn sm pri" id="addHold">＋ 추가</button></span></h2>`;
   if (!P.rows.length) h += `<ol class="steps small"><li><b>현금 입력</b><span class="muted">위 「현금」 버튼으로 투자할 수 있는 돈을 적습니다</span></li><li><b>보유 종목 추가</b><span class="muted">티커·수량·평균단가를 적으면 비중이 계산됩니다</span></li><li><b>매수·매도 기록</b><span class="muted">거래할 때마다 남기면 평균단가와 현금이 갱신됩니다</span></li></ol><p class="small muted" style="margin:8px 0 0">입력한 값은 이 기기 안에만 저장됩니다.</p>`;
@@ -929,6 +931,7 @@ function tradeForm(sym, side) {
 }
 function saveTrade() {
   const sym = cleanSym($('#tSym').value), side = $('#tSide').value, date = $('#tDate').value, q = num($('#tQty').value), px = num($('#tPx').value), cash = $('#tCash').checked;
+  const bad = symProblem($('#tSym').value); if (bad) return alert(bad);
   if (!sym || !(q > 0) || !(px > 0) || !date) return alert('티커·날짜·수량·단가를 확인하세요. (숫자만, 소수점은 . 으로 입력)');
   if (q > 1e9 || px > 1e9 || !isFinite(q * px)) return alert('수량·단가가 너무 큽니다.');
   if (date > new Date().toLocaleDateString('sv-SE')) return alert('미래 날짜는 기록할 수 없습니다.');
@@ -1200,7 +1203,7 @@ function refCard(sym, b, A) {
   return `<div class="card"><h2>내 가격대 기록 <span class="muted small">직접 적은 가격 · 앱·실제 결과와 비교 · 이 기기에만 저장</span></h2>${rows || '<p class="muted small" style="margin:0 0 8px">눈여겨보는 지지·저항·목표가를 적어 두면 앱의 선과 얼마나 다른지, 이후 실제로 어땠는지 보여 줍니다.</p>'}
   ${all.length >= 3 ? `<p class="small muted" style="margin:6px 0">내 기록 전체: 결과가 난 ${all.length}건 중 기대대로 된 것(지지 유지·저항 돌파·목표 도달) ${kept}건${all.length < 20 ? ' — 건수가 적어 판단하기 어렵습니다' : ''}.</p>` : ''}
   <div class="form"><label class="f">종류<select id="rfKind">${RF_KINDS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="f">가격 (${isKR(sym) ? '₩' : '$'})<input id="rfPx" inputmode="decimal"></label><label class="f">본 날짜<input id="rfDate" type="date" value="${today}" max="${today}"></label><label class="f">메모(출처 이름 없이)<input id="rfNote" maxlength="60"></label></div><button class="btn sm pri" id="rfAdd" style="margin-top:8px">기록 추가</button>
-  <details style="margin-top:10px"><summary class="small b" style="cursor:pointer">여러 줄 붙여넣기</summary><p class="small muted" style="margin:6px 0">한 줄에 하나: <b>티커 종류 가격 메모</b> (종류: 지지·저항·목표·벽·이평, 날짜 2026-12-01 형태를 넣으면 그 날짜). 티커를 생략하면 지금 종목입니다.</p><textarea id="rfBulk" placeholder="NVDA 저항 170 12/18 콜 벽"></textarea><button class="btn sm" id="rfImp" style="margin-top:6px">붙여넣기 적용</button></details></div>`;
+  <details style="margin-top:10px"><summary class="small b" style="cursor:pointer">여러 줄 붙여넣기</summary><p class="small muted" style="margin:6px 0">한 줄에 하나: <b>티커 종류 가격 메모</b> (종류: 지지·저항·목표·벽·이평, 날짜 2026-12-01 형태를 넣으면 그 날짜). 티커를 생략하면 지금 종목입니다.</p><textarea id="rfBulk" aria-label="여러 줄 붙여넣기" placeholder="NVDA 저항 170 12/18 콜 벽"></textarea><button class="btn sm" id="rfImp" style="margin-top:6px">붙여넣기 적용</button></details></div>`;
 }
 function addRef() {
   const p = num($('#rfPx').value), d = $('#rfDate').value, k = $('#rfKind').value; if (!(p > 0) || !RF_OK.includes(k) || !/^\d{4}-\d\d-\d\d$/.test(d)) return alert('종류·가격·날짜를 확인하세요.');
@@ -1355,11 +1358,11 @@ document.addEventListener('click', async e => {
     delSym: () => removeWatch(curSym), editWatch: () => { watchEdit = !watchEdit; render(); },
     sSave: () => { w.lev = +$('#sLev').value; w.beta = num($('#sBeta').value) ?? 1; w.type = $('#sType').value; save(); recompute(); render(); },
     addHold: () => tradeForm(null, 'buy'), tSave: saveTrade,
-    hSave: () => { const s = cleanSym($('#hSym').value.trim()), q = num($('#hQty').value), a = num($('#hAvg').value); if (!s || !(q > 0) || !(a > 0)) return alert('티커·수량·평단 확인'); const h = S.holdings.find(x => x.sym === s); h ? (h.qty = q, h.avg = a) : S.holdings.push({ sym: s, qty: q, avg: a }); if (!S.watch.find(x => x.sym === s)) S.watch.push({ sym: s, lev: 1, type: 'stock', beta: 1 }); save(); closeModal(); recompute(); render(); refresh(false); },
+    hSave: () => { const s = cleanSym($('#hSym').value.trim()), q = num($('#hQty').value), a = num($('#hAvg').value); const bad = symProblem($('#hSym').value); if (bad) return alert(bad); if (!(q > 0) || !(a > 0)) return alert('수량·평단을 확인하세요.'); const h = S.holdings.find(x => x.sym === s); h ? (h.qty = q, h.avg = a) : S.holdings.push({ sym: s, qty: q, avg: a }); if (!S.watch.find(x => x.sym === s)) S.watch.push({ sym: s, lev: 1, type: 'stock', beta: 1 }); save(); closeModal(); recompute(); render(); refresh(false); },
     hDel: () => { if (!confirm('이 보유 기록을 삭제할까요?')) return; S.holdings = S.holdings.filter(x => x.sym !== $('#hSym').value); save(); closeModal(); render(); },
     editCash: () => openModal(`<h2>현금(USD)</h2><label class="f">보유 현금<input id="cashIn" inputmode="decimal" value="${S.cash || ''}"></label><div class="row"><button class="btn pri" id="cashSave">저장</button><button class="btn" data-close>취소</button></div>`),
-    cashSave: () => { S.cash = num($('#cashIn').value) || 0; save(); closeModal(); render(); },
-    cSave: async () => { const s = S.settings; s.cashTarget = num($('#cCash').value) ?? 20; s.reserve = num($('#cRes').value) ?? 10; s.tranche = [num($('#cT1').value) ?? 20, num($('#cT2').value) ?? 30, num($('#cT3').value) ?? 50]; s.maxPos = num($('#cMaxP').value) ?? 30; s.maxLev = num($('#cMaxL').value) ?? 40; s.theme = $('#cTheme').value; s.notify = $('#oNotify').checked; if (s.notify && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); applyTheme(); save(); recompute(); setStatus('저장되었습니다'); setTimeout(() => setStatus(''), 1500); render(); },
+    cashSave: () => { const v = num($('#cashIn').value || '0'); if (v == null || v < 0) return alert('현금은 0 이상의 숫자로 입력하세요.'); S.cash = v; save(); closeModal(); render(); },
+    cSave: async () => { const s = S.settings, f = ['cCash', 'cRes', 'cT1', 'cT2', 'cT3', 'cMaxP', 'cMaxL'].map(id => num($('#' + id).value)); if (f.some(v => v == null || v < 0 || v > 100)) return alert('비중은 0~100 사이의 숫자로 입력하세요.'); [s.cashTarget, s.reserve] = f; s.tranche = f.slice(2, 5); [s.maxPos, s.maxLev] = f.slice(5); s.theme = $('#cTheme').value; s.notify = $('#oNotify').checked; if (s.notify && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); applyTheme(); save(); recompute(); setStatus('저장되었습니다'); setTimeout(() => setStatus(''), 1500); render(); },
     cReset: () => { if (confirm('기준을 기본값으로 되돌릴까요?')) { S.settings = DEF().settings; applyTheme(); save(); render(); } },
     rfAdd: addRef, rfImp: importRefs,
     krwTog: () => { S.settings.krw = !S.settings.krw; save(); render(); },
