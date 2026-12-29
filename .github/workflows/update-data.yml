@@ -95,13 +95,13 @@ jobs:
         with: { path: _site }
       - id: deployment
         continue-on-error: true      # GitHub 쪽 아티팩트 조회 지연(일시 오류)은 한 번 더 시도
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e   # v4.0.5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1
       - name: 배포 일시 오류면 1분 뒤 재시도
         if: steps.deployment.outcome == 'failure'
         run: sleep 60
       - id: deployment2
         if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e   # v4.0.5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1
       - name: 자체 검증의 자료 문제가 사흘 연속이면 알림(배포는 끝난 뒤, 실행 실패 메일로 알려 줌)
         if: github.event.schedule == '0 6 * * *'
         run: python tools/selfcheck.py --alert
